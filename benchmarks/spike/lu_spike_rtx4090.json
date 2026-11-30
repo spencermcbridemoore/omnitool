@@ -1,0 +1,3888 @@
+{
+  "what": "ADR 0008 LU spike: design measurements on the development GPU, not benchmark results",
+  "date": "2026-11-30T06:23:01+00:00",
+  "script": "benchmarks/spike/lu_spike.py",
+  "script_sha256": "d8377ada584d57c4ec6c025d89b7f6f85471ef45ff68fda5be11465e1e8a3868",
+  "git": {
+    "commit": "4092e106d3c5d4d5b41323688504deb841ad27a6",
+    "dirty": false,
+    "dirty_rule": "tracked files differ from HEAD; untracked files are listed instead",
+    "untracked_files": [
+      "benchmarks/spike/lu_spike.py"
+    ]
+  },
+  "gpu_utilisation_before_percent": [
+    0,
+    0,
+    5,
+    0,
+    5
+  ],
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.0",
+    "numpy": "2.5.4",
+    "cupy": "14.2.0",
+    "cuda_runtime": 13020,
+    "cuda_driver": 13030,
+    "nvrtc": "13.1",
+    "nvrtc_options": [
+      "-std=c++11",
+      "-lineinfo",
+      "-ftz=false",
+      "-prec-div=true",
+      "-prec-sqrt=true",
+      "-fmad=true",
+      "-arch=sm_89"
+    ],
+    "nvidia_smi": {
+      "name": "NVIDIA GeForce RTX 4090",
+      "driver_version": "610.88",
+      "memory.total": "24564 MiB",
+      "memory.used": "3394 MiB"
+    },
+    "gpu_arch": "sm_89",
+    "gpu_multiprocessors": 128,
+    "gpu_shared_mem_per_block_bytes": 49152,
+    "gpu_shared_mem_per_multiprocessor_bytes": 102400,
+    "gpu_shared_mem_per_block_optin_bytes": 101376,
+    "gpu_max_threads_per_multiprocessor": 1536,
+    "cpu_model": "13th Gen Intel(R) Core(TM) i9-13900K",
+    "cpu_threads": 32
+  },
+  "parameters": {
+    "nrhs": 8,
+    "ladder": [
+      128,
+      1024,
+      4096,
+      16384,
+      65536,
+      262144
+    ],
+    "predict_limit_s": 0.75,
+    "static_shared_limit_bytes": 49152,
+    "n_check": 256,
+    "n_sample": 64,
+    "seed_entropy": 20261130,
+    "fma": "contraction allowed (-fmad=true)"
+  },
+  "records": [
+    {
+      "variant": "local",
+      "n": 15,
+      "precision": "fp32",
+      "threads_per_block": 128,
+      "storage_bytes_per_member": 1440,
+      "shared_bytes_per_block": 0,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3734,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3734,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.018326899968087673,
+      "module_load_s": 0.005311099987011403,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 1,
+          "first_launch_s": 0.008033499994780868,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3734,
+            "pool_mib": 0.01171875
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 22948.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3818,
+            "pool_mib": 0.01171875
+          },
+          "launch_reserved_mib": {
+            "cuda": 84.0,
+            "smi": 84.0
+          },
+          "reserved_since_load_mib": 83.98974609375,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.011839265117029788,
+            "max_cond": 47868.81519044855
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 8.940004045143723e-05,
+            "median": 9.190000128000975e-05,
+            "max": 0.0001235000090673566
+          },
+          "ns_per_member": 717.9687600000761
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 8,
+          "predicted_s": 0.0009880000725388527,
+          "first_launch_s": 0.0001637000241316855,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 22948.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3818,
+            "pool_mib": 0.0791015625
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 22948.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3818,
+            "pool_mib": 0.0791015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 83.92236328125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.011876900504808472,
+            "max_cond": 47868.81519044855
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 9.180000051856041e-05,
+            "median": 9.390001650899649e-05,
+            "max": 0.00011820002691820264
+          },
+          "ns_per_member": 91.69923487206688
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 32,
+          "predicted_s": 0.00047280010767281055,
+          "first_launch_s": 0.00016090000281110406,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 22948.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3818,
+            "pool_mib": 0.3447265625
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 22948.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3818,
+            "pool_mib": 0.3447265625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 83.65673828125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.014589343674110073,
+            "max_cond": 1155.5980614103407
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 9.640003554522991e-05,
+            "median": 0.00011125000310130417,
+            "max": 0.00016060000052675605
+          },
+          "ns_per_member": 27.16064528840434
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 128,
+          "predicted_s": 0.0006424000021070242,
+          "first_launch_s": 0.0002647999790497124,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 22948.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3818,
+            "pool_mib": 1.4072265625
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 22948.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3818,
+            "pool_mib": 1.4072265625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 82.59423828125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.014791396814602713,
+            "max_cond": 1164.1869689193431
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00012669997522607446,
+            "median": 0.00014259997988119721,
+            "max": 0.00020020001102238894
+          },
+          "ns_per_member": 8.703612053295728
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 512,
+          "predicted_s": 0.0008008000440895557,
+          "first_launch_s": 0.0007068999693728983,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 22944.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3822,
+            "pool_mib": 5.6572265625
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 22944.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3822,
+            "pool_mib": 5.6572265625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 82.34423828125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.016148339304861238,
+            "max_cond": 9520.896293884034
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0006212000153027475,
+            "median": 0.0006401999853551388,
+            "max": 0.0007119000074453652
+          },
+          "ns_per_member": 9.768676534349652
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 2048,
+          "predicted_s": 0.0028476000297814608,
+          "first_launch_s": 0.0023098000092431903,
+          "memory_before": {
+            "label": "before first launch, 262144 members",
+            "cuda_free_mib": 22926.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3840,
+            "pool_mib": 22.6572265625
+          },
+          "memory_after": {
+            "label": "after first launch, 262144 members",
+            "cuda_free_mib": 22926.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3840,
+            "pool_mib": 22.6572265625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 83.34423828125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.011966857010707911,
+            "max_cond": 1076.746290878892
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.002211199956946075,
+            "median": 0.0022316999966278672,
+            "max": 0.0022798999561928213
+          },
+          "ns_per_member": 8.513259874831647
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.07951045101841532,
+        "random_max_cond": 7164.024912258381,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.003821288537302375,
+          "P3": 0.0,
+          "W8": 0.2327988264297296,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.021899982663944856,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.38779605570012043,
+          "P3": 0.25465344244033794
+        },
+        "launch_reserved_mib": {
+          "cuda": 84.0,
+          "smi": 84.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3722,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3722,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 22948.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3806,
+          "pool_mib": 0.45654296875
+        }
+      ]
+    },
+    {
+      "variant": "local",
+      "n": 35,
+      "precision": "fp32",
+      "threads_per_block": 128,
+      "storage_bytes_per_member": 6160,
+      "shared_bytes_per_block": 0,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3734,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3734,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.01742500002728775,
+      "module_load_s": 0.00551439996343106,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 1,
+          "first_launch_s": 0.030410800012759864,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3734,
+            "pool_mib": 0.03076171875
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 22012.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4754,
+            "pool_mib": 0.03076171875
+          },
+          "launch_reserved_mib": {
+            "cuda": 1020.0,
+            "smi": 1020.0
+          },
+          "reserved_since_load_mib": 1019.970703125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.007765695204948688,
+            "max_cond": 835.1786341032717
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.0029090000316500664,
+            "median": 0.0029247000347822905,
+            "max": 0.0031363999587483704
+          },
+          "ns_per_member": 22849.219021736644
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 8,
+          "predicted_s": 0.025091199669986963,
+          "first_launch_s": 0.002953000017441809,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 22012.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4754,
+            "pool_mib": 0.17724609375
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 22012.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4746,
+            "pool_mib": 0.17724609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": -8.0
+          },
+          "reserved_since_load_mib": 1019.82421875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.006479656239961769,
+            "max_cond": 1682.183488043387
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.002886999980546534,
+            "median": 0.0029285499767865986,
+            "max": 0.0034463999909348786
+          },
+          "ns_per_member": 2859.9120867056627
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 32,
+          "predicted_s": 0.013785599963739514,
+          "first_launch_s": 0.003021300013642758,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 22012.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4750,
+            "pool_mib": 0.73974609375
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 22012.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4750,
+            "pool_mib": 0.73974609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 1019.26171875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.009062737574540354,
+            "max_cond": 8275.363803051392
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0028867999790236354,
+            "median": 0.0029002000228501856,
+            "max": 0.0037119999760761857
+          },
+          "ns_per_member": 708.0566462036586
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 128,
+          "predicted_s": 0.014847999904304743,
+          "first_launch_s": 0.004439799988176674,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 22008.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4756,
+            "pool_mib": 2.92724609375
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 22008.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4756,
+            "pool_mib": 2.92724609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 1021.07421875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.008168312986171647,
+            "max_cond": 102681.29434771865
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.004136000003200024,
+            "median": 0.004176799993729219,
+            "max": 0.0049483999609947205
+          },
+          "ns_per_member": 254.9316402422619
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 512,
+          "predicted_s": 0.019793599843978882,
+          "first_launch_s": 0.017517700034659356,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 21998.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4766,
+            "pool_mib": 11.67724609375
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 21998.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4768,
+            "pool_mib": 11.67724609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 2.0
+          },
+          "reserved_since_load_mib": 1022.32421875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.009103032204320521,
+            "max_cond": 1504.9584305892279
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.017449800041504204,
+            "median": 0.017464299977291375,
+            "max": 0.017499999958090484
+          },
+          "ns_per_member": 266.48406947771264
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 2048,
+          "predicted_s": 0.06999999983236194,
+          "first_launch_s": 0.06361149996519089,
+          "memory_before": {
+            "label": "before first launch, 262144 members",
+            "cuda_free_mib": 21962.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4804,
+            "pool_mib": 46.67724609375
+          },
+          "memory_after": {
+            "label": "after first launch, 262144 members",
+            "cuda_free_mib": 21962.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4804,
+            "pool_mib": 46.67724609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 1023.32421875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.007213773926393468,
+            "max_cond": 10519.70694045336
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.06361940002534539,
+            "median": 0.06376160000218078,
+            "max": 0.064349599997513
+          },
+          "ns_per_member": 243.23120118019403
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.042154207239042826,
+        "random_max_cond": 9640.07739351848,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.003958386350615792,
+          "P3": 0.0,
+          "W8": 0.08321132571015437,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.02177323824710408,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.44206956427306915,
+          "P3": 0.261098929062918
+        },
+        "launch_reserved_mib": {
+          "cuda": 968.0,
+          "smi": 968.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3734,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3734,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 22064.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 4702,
+          "pool_mib": 1.74560546875
+        }
+      ]
+    },
+    {
+      "variant": "local",
+      "n": 63,
+      "precision": "fp32",
+      "threads_per_block": 128,
+      "storage_bytes_per_member": 18144,
+      "shared_bytes_per_block": 0,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3776,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3777,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.01997940003639087,
+      "module_load_s": 0.00593970000045374,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 1,
+          "first_launch_s": 0.08258280000882223,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3780,
+            "pool_mib": 0.06640625
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 19816.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6996,
+            "pool_mib": 0.06640625
+          },
+          "launch_reserved_mib": {
+            "cuda": 3216.0,
+            "smi": 3216.0
+          },
+          "reserved_since_load_mib": 3215.93505859375,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.004553856996057712,
+            "max_cond": 137.3281047875126
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.013084900041576475,
+            "median": 0.013606699998490512,
+            "max": 0.013650799985043705
+          },
+          "ns_per_member": 106302.34373820713
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 8,
+          "predicted_s": 0.10920639988034964,
+          "first_launch_s": 0.013523500005248934,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 19816.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6996,
+            "pool_mib": 0.3291015625
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 19816.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6996,
+            "pool_mib": 0.3291015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 3215.67236328125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.003504624694654,
+            "max_cond": 141.429854289763
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.013120900024659932,
+            "median": 0.013517000013962388,
+            "max": 0.013619799981825054
+          },
+          "ns_per_member": 13200.195326135145
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 32,
+          "predicted_s": 0.054479199927300215,
+          "first_launch_s": 0.01472269999794662,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 19816.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6996,
+            "pool_mib": 1.3291015625
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 19816.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6996,
+            "pool_mib": 1.3291015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 3214.67236328125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.0034487045559786376,
+            "max_cond": 138.67185024559205
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.014454799995291978,
+            "median": 0.014643800037447363,
+            "max": 0.014812599983997643
+          },
+          "ns_per_member": 3575.1464935174226
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 128,
+          "predicted_s": 0.05925039993599057,
+          "first_launch_s": 0.03525479999370873,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 19812.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 7000,
+            "pool_mib": 5.2666015625
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 19812.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 7000,
+            "pool_mib": 5.2666015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 3214.73486328125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.004135345004381199,
+            "max_cond": 164.17430220863076
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.03472729999339208,
+            "median": 0.0348795999889262,
+            "max": 0.03510089998599142
+          },
+          "ns_per_member": 2128.881835261609
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 512,
+          "predicted_s": 0.14040359994396567,
+          "first_launch_s": 0.09637099999235943,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 19796.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 7016,
+            "pool_mib": 21.0166015625
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 19796.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 7016,
+            "pool_mib": 21.0166015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 3214.98486328125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.003825592919169788,
+            "max_cond": 135.61241166004646
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.09635260002687573,
+            "median": 0.09671470004832372,
+            "max": 0.0969459000043571
+          },
+          "ns_per_member": 1475.7492072803302
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 2048,
+          "predicted_s": 0.3877836000174284,
+          "first_launch_s": 0.404621199995745,
+          "memory_before": {
+            "label": "before first launch, 262144 members",
+            "cuda_free_mib": 19732.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 7080,
+            "pool_mib": 84.0166015625
+          },
+          "memory_after": {
+            "label": "after first launch, 262144 members",
+            "cuda_free_mib": 19732.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 7080,
+            "pool_mib": 84.0166015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 3215.98486328125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.0034637299783510326,
+            "max_cond": 130.7079428002027
+          },
+          "outcome": "ok",
+          "reps": 3,
+          "launch_s": {
+            "min": 0.39704760001040995,
+            "median": 0.4008299999986775,
+            "max": 0.4041972999693826
+          },
+          "ns_per_member": 1529.0451049754238
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.032569835874438124,
+        "random_max_cond": 401904.66229940765,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.0004035003128803648,
+          "P3": 0.0,
+          "W8": 0.04426135796639933,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.01777661567691717,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.2691265327056554,
+          "P3": 0.2945953580257663
+        },
+        "launch_reserved_mib": {
+          "cuda": 3220.0,
+          "smi": 3220.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3734,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3734,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 19812.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 6954,
+          "pool_mib": 4.86279296875
+        }
+      ]
+    },
+    {
+      "variant": "local",
+      "n": 15,
+      "precision": "fp64",
+      "threads_per_block": 128,
+      "storage_bytes_per_member": 2820,
+      "shared_bytes_per_block": 0,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3794,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3794,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.017648000037297606,
+      "module_load_s": 0.005541499995160848,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 1,
+          "first_launch_s": 0.013106500031426549,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3794,
+            "pool_mib": 0.0224609375
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 22672.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4154,
+            "pool_mib": 0.0224609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 360.0,
+            "smi": 360.0
+          },
+          "reserved_since_load_mib": 359.97900390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.012105136006630325,
+            "max_cond": 685.0108679478993
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.00027550000231713057,
+            "median": 0.0002788999699987471,
+            "max": 0.0003035999834537506
+          },
+          "ns_per_member": 2178.906015615212
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 8,
+          "predicted_s": 0.002428799867630005,
+          "first_launch_s": 0.00042589998338371515,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 22672.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4154,
+            "pool_mib": 0.15576171875
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 22672.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4151,
+            "pool_mib": 0.15576171875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": -3.0
+          },
+          "reserved_since_load_mib": 359.845703125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.010986498079606152,
+            "max_cond": 559.6018123431503
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00029230001382529736,
+            "median": 0.00029479997465386987,
+            "max": 0.0005951999919489026
+          },
+          "ns_per_member": 287.8906002479198
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 32,
+          "predicted_s": 0.0023807999677956104,
+          "first_launch_s": 0.0004289999487809837,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 22672.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4151,
+            "pool_mib": 0.67138671875
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 22672.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4151,
+            "pool_mib": 0.67138671875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 359.330078125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.011817747940063043,
+            "max_cond": 349.68892379377917
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00029070000164210796,
+            "median": 0.0002935999655164778,
+            "max": 0.0003195999888703227
+          },
+          "ns_per_member": 71.67967908117134
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 128,
+          "predicted_s": 0.0012783999554812908,
+          "first_launch_s": 0.0004456000169739127,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 22670.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4153,
+            "pool_mib": 2.67138671875
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 22670.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4153,
+            "pool_mib": 2.67138671875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 359.330078125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.010840824632255188,
+            "max_cond": 669.3027403417295
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0003436999977566302,
+            "median": 0.0003538000164553523,
+            "max": 0.00040799996349960566
+          },
+          "ns_per_member": 21.594239285605
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 512,
+          "predicted_s": 0.0016319998539984226,
+          "first_launch_s": 0.0014079000102356076,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 22662.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4161,
+            "pool_mib": 10.67138671875
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 22662.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4161,
+            "pool_mib": 10.67138671875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 359.330078125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.01544095656551205,
+            "max_cond": 2790.4619532341485
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0013262999709695578,
+            "median": 0.0013390000094659626,
+            "max": 0.001381099980790168
+          },
+          "ns_per_member": 20.431518699126627
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 2048,
+          "predicted_s": 0.005524399923160672,
+          "first_launch_s": 0.00427139998646453,
+          "memory_before": {
+            "label": "before first launch, 262144 members",
+            "cuda_free_mib": 22630.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4193,
+            "pool_mib": 42.67138671875
+          },
+          "memory_after": {
+            "label": "after first launch, 262144 members",
+            "cuda_free_mib": 22630.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 4193,
+            "pool_mib": 42.67138671875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 359.330078125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.020624818992472236,
+            "max_cond": 925.4177867711277
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.004177700029686093,
+            "median": 0.004229499987559393,
+            "max": 0.0044927000417374074
+          },
+          "ns_per_member": 16.134262037503788
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.06802319743681064,
+        "random_max_cond": 93215.63614459216,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.0,
+          "P3": 0.0,
+          "W8": 0.38833523607284226,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.039481130647067486,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.21449934685839675,
+          "P3": 0.0
+        },
+        "launch_reserved_mib": {
+          "cuda": 360.0,
+          "smi": 360.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3797,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3797,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 22672.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 4157,
+          "pool_mib": 0.91064453125
+        }
+      ]
+    },
+    {
+      "variant": "local",
+      "n": 35,
+      "precision": "fp64",
+      "threads_per_block": 128,
+      "storage_bytes_per_member": 12180,
+      "shared_bytes_per_block": 0,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3792,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3792,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.017723300028592348,
+      "module_load_s": 0.005178400024306029,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 1,
+          "first_launch_s": 0.05721820000326261,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3792,
+            "pool_mib": 0.05908203125
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 20604.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6220,
+            "pool_mib": 0.05908203125
+          },
+          "launch_reserved_mib": {
+            "cuda": 2428.0,
+            "smi": 2428.0
+          },
+          "reserved_since_load_mib": 2427.9423828125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.006714474768673914,
+            "max_cond": 14487.140747024625
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.0033933999948203564,
+            "median": 0.0034474999993108213,
+            "max": 0.0037122000358067453
+          },
+          "ns_per_member": 26933.59374461579
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 8,
+          "predicted_s": 0.029697600286453962,
+          "first_launch_s": 0.003626300022006035,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 20604.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6220,
+            "pool_mib": 0.3505859375
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 20604.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6220,
+            "pool_mib": 0.3505859375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 2427.65087890625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.00577870885682896,
+            "max_cond": 84857.1453966783
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.003560100041795522,
+            "median": 0.003577800001949072,
+            "max": 0.0036005000001750886
+          },
+          "ns_per_member": 3493.9453144033905
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 32,
+          "predicted_s": 0.014402000000700355,
+          "first_launch_s": 0.003708600008394569,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 20604.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6220,
+            "pool_mib": 1.4599609375
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 20604.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6220,
+            "pool_mib": 1.4599609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 2426.54150390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.006337706785041694,
+            "max_cond": 20985.24719463883
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.003571900015231222,
+            "median": 0.0036040499981027097,
+            "max": 0.0042839000234380364
+          },
+          "ns_per_member": 879.8950190680443
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 128,
+          "predicted_s": 0.017135600093752146,
+          "first_launch_s": 0.00888380000833422,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 20598.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6226,
+            "pool_mib": 5.8349609375
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 20598.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6226,
+            "pool_mib": 5.8349609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 2428.16650390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.007926573559901583,
+            "max_cond": 5882.146970203642
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.008172400004696101,
+            "median": 0.008525550016202033,
+            "max": 0.00886739999987185
+          },
+          "ns_per_member": 520.3582773560811
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 512,
+          "predicted_s": 0.0354695999994874,
+          "first_launch_s": 0.03096379997441545,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 20580.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6243,
+            "pool_mib": 23.3349609375
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 20580.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6241,
+            "pool_mib": 23.3349609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": -2.0
+          },
+          "reserved_since_load_mib": 2428.66650390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.00769754385400612,
+            "max_cond": 1526897.385135321
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.02947800001129508,
+            "median": 0.02961869997670874,
+            "max": 0.02968079998390749
+          },
+          "ns_per_member": 451.9454952500723
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 2048,
+          "predicted_s": 0.11872319993562996,
+          "first_launch_s": 0.11347540002316236,
+          "memory_before": {
+            "label": "before first launch, 262144 members",
+            "cuda_free_mib": 20510.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6311,
+            "pool_mib": 93.3349609375
+          },
+          "memory_after": {
+            "label": "after first launch, 262144 members",
+            "cuda_free_mib": 20510.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 6311,
+            "pool_mib": 93.3349609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 2428.66650390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.006291616661954622,
+            "max_cond": 16966.78833065277
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.11354829999618232,
+            "median": 0.11377619998529553,
+            "max": 0.11446670000441372
+          },
+          "ns_per_member": 434.02175897711004
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.045901934790892746,
+        "random_max_cond": 13717.37746129564,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.0,
+          "P3": 0.0,
+          "W8": 0.07586231684429474,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.011423421027850955,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.043247525742332725,
+          "P3": 0.0
+        },
+        "launch_reserved_mib": {
+          "cuda": 2100.0,
+          "smi": 2100.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3791,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3791,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 20932.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 5891,
+          "pool_mib": 3.48876953125
+        }
+      ]
+    },
+    {
+      "variant": "local",
+      "n": 63,
+      "precision": "fp64",
+      "threads_per_block": 128,
+      "storage_bytes_per_member": 36036,
+      "shared_bytes_per_block": 0,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3766,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3766,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.018044200027361512,
+      "module_load_s": 0.005770599993411452,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 1,
+          "first_launch_s": 0.14902409998467192,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3766,
+            "pool_mib": 0.1298828125
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 16464.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10334,
+            "pool_mib": 0.1298828125
+          },
+          "launch_reserved_mib": {
+            "cuda": 6568.0,
+            "smi": 6568.0
+          },
+          "reserved_since_load_mib": 6567.87158203125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.003502420826154123,
+            "max_cond": 7527.270469856679
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.016141299973241985,
+            "median": 0.016154300014022738,
+            "max": 0.016199000005144626
+          },
+          "ns_per_member": 126205.46885955264
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 8,
+          "predicted_s": 0.129592000041157,
+          "first_launch_s": 0.0162148000090383,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 16464.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10334,
+            "pool_mib": 0.65380859375
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 16464.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10334,
+            "pool_mib": 0.65380859375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 6567.34765625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.004654572972299671,
+            "max_cond": 16945.526603149636
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.016145700006745756,
+            "median": 0.01614960003644228,
+            "max": 0.016217299969866872
+          },
+          "ns_per_member": 15771.093785588164
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 32,
+          "predicted_s": 0.06486919987946749,
+          "first_launch_s": 0.027720500016584992,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 16462.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10336,
+            "pool_mib": 2.62255859375
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 16462.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10336,
+            "pool_mib": 2.62255859375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 6567.37890625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.003978786809604514,
+            "max_cond": 30404.820630887425
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.027601699985098094,
+            "median": 0.027627100003883243,
+            "max": 0.027694799995515496
+          },
+          "ns_per_member": 6744.897461885557
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 128,
+          "predicted_s": 0.11077919998206198,
+          "first_launch_s": 0.04503680003108457,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 16454.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10344,
+            "pool_mib": 10.49755859375
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 16454.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10344,
+            "pool_mib": 10.49755859375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 6567.50390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.0040172709504648525,
+            "max_cond": 7665.2936392057245
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.044964500004425645,
+            "median": 0.04497589997481555,
+            "max": 0.04532140004448593
+          },
+          "ns_per_member": 2745.111082447238
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 512,
+          "predicted_s": 0.1812856001779437,
+          "first_launch_s": 0.1767338000354357,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 16422.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10376,
+            "pool_mib": 41.99755859375
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 16422.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10376,
+            "pool_mib": 41.99755859375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 6568.00390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.005003619131164771,
+            "max_cond": 7327.696582740893
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.1766796000301838,
+            "median": 0.17695589998038486,
+            "max": 0.17850699997507036
+          },
+          "ns_per_member": 2700.1327511655404
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 2048,
+          "predicted_s": 0.7140279999002814,
+          "first_launch_s": 0.7030845999834128,
+          "memory_before": {
+            "label": "before first launch, 262144 members",
+            "cuda_free_mib": 16296.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10502,
+            "pool_mib": 167.99755859375
+          },
+          "memory_after": {
+            "label": "after first launch, 262144 members",
+            "cuda_free_mib": 16296.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 10480,
+            "pool_mib": 167.99755859375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": -22.0
+          },
+          "reserved_since_load_mib": 6568.00390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.005680756926089167,
+            "max_cond": 5986.154627025038
+          },
+          "outcome": "ok",
+          "reps": 3,
+          "launch_s": {
+            "min": 0.7010599000495858,
+            "median": 0.7021020000101998,
+            "max": 0.702115899999626
+          },
+          "ns_per_member": 2678.306579628753
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.025855655923998695,
+        "random_max_cond": 208274.55318542942,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.0,
+          "P3": 0.0,
+          "W8": 0.06708910983386122,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.016749231711902644,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.07481719000772785,
+          "P3": 0.0
+        },
+        "launch_reserved_mib": {
+          "cuda": 6576.0,
+          "smi": 6573.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3769,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3769,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 16456.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 10342,
+          "pool_mib": 9.72314453125
+        }
+      ]
+    },
+    {
+      "variant": "shared",
+      "n": 15,
+      "precision": "fp32",
+      "threads_per_block": 32,
+      "storage_bytes_per_member": 1440,
+      "shared_bytes_per_block": 46080,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3732,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3732,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.017732699983753264,
+      "module_load_s": 0.004954200005158782,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 4,
+          "first_launch_s": 0.0001406999654136598,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 0.01171875
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 0.01171875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.01025390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.011839265117029788,
+            "max_cond": 47868.81519044855
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 7.130001904442906e-05,
+            "median": 7.160002132877707e-05,
+            "max": 9.899999713525176e-05
+          },
+          "ns_per_member": 559.3751666310709
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 32,
+          "predicted_s": 0.0007919999770820141,
+          "first_launch_s": 0.00013950001448392868,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 0.0791015625
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 0.0791015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.07763671875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.011876900504808472,
+            "max_cond": 47868.81519044855
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 7.43999844416976e-05,
+            "median": 7.46500154491514e-05,
+            "max": 0.00010569998994469643
+          },
+          "ns_per_member": 72.90040571206191
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 128,
+          "predicted_s": 0.0004227999597787857,
+          "first_launch_s": 0.00013960001524537802,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 0.3447265625
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 0.3447265625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.34326171875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.014589343674110073,
+            "max_cond": 1155.5980614103407
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 7.459998596459627e-05,
+            "median": 7.499998901039362e-05,
+            "max": 0.00010649999603629112
+          },
+          "ns_per_member": 18.31054419199063
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 512,
+          "predicted_s": 0.0004259999841451645,
+          "first_launch_s": 0.00020929996389895678,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 1.4072265625
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 1.4072265625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -1.40576171875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.014791396814602713,
+            "max_cond": 1164.1869689193431
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00014140002895146608,
+            "median": 0.0001418500323779881,
+            "max": 0.00017120002303272486
+          },
+          "ns_per_member": 8.657838890258063
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 2048,
+          "predicted_s": 0.0006848000921308994,
+          "first_launch_s": 0.0006062000175006688,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 23028.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3736,
+            "pool_mib": 5.6572265625
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 23028.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3736,
+            "pool_mib": 5.6572265625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -1.65576171875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.016148339304861238,
+            "max_cond": 9520.896293884034
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0005404999828897417,
+            "median": 0.0005421499954536557,
+            "max": 0.0005653000553138554
+          },
+          "ns_per_member": 8.272552420862667
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 8192,
+          "predicted_s": 0.0022612002212554216,
+          "first_launch_s": 0.0022084999945946038,
+          "memory_before": {
+            "label": "before first launch, 262144 members",
+            "cuda_free_mib": 23010.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3754,
+            "pool_mib": 22.6572265625
+          },
+          "memory_after": {
+            "label": "after first launch, 262144 members",
+            "cuda_free_mib": 23010.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3754,
+            "pool_mib": 22.6572265625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.65576171875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.011966857010707911,
+            "max_cond": 1076.746290878892
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0021413000067695975,
+            "median": 0.0021566000068560243,
+            "max": 0.0021927999914623797
+          },
+          "ns_per_member": 8.226776149200532
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.07951045101841532,
+        "random_max_cond": 7164.024912258381,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.003821288537302375,
+          "P3": 0.0,
+          "W8": 0.2327988264297296,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.021899982663944856,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.38779605570012043,
+          "P3": 0.25465344244033794
+        },
+        "launch_reserved_mib": {
+          "cuda": 0.0,
+          "smi": 0.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3732,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3732,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3732,
+          "pool_mib": 0.45654296875
+        }
+      ]
+    },
+    {
+      "variant": "shared",
+      "n": 35,
+      "precision": "fp32",
+      "threads_per_block": 7,
+      "storage_bytes_per_member": 6160,
+      "shared_bytes_per_block": 43120,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3732,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3732,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.01790819998132065,
+      "module_load_s": 0.005583599966485053,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 19,
+          "first_launch_s": 0.0004734999965876341,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 0.03076171875
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 0.03076171875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.029296875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.007765695204948688,
+            "max_cond": 835.1786341032717
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00040800002170726657,
+            "median": 0.00042169998050667346,
+            "max": 0.0004807999939657748
+          },
+          "ns_per_member": 3294.5310977083864
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 147,
+          "predicted_s": 0.003846399951726198,
+          "first_launch_s": 0.000547699979506433,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3732,
+            "pool_mib": 0.17724609375
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3742,
+            "pool_mib": 0.17724609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 10.0
+          },
+          "reserved_since_load_mib": -0.17578125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.006479656239961769,
+            "max_cond": 1682.183488043387
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0004094999749213457,
+            "median": 0.00041024998063221574,
+            "max": 0.00043920002644881606
+          },
+          "ns_per_member": 400.6347467111482
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 586,
+          "predicted_s": 0.0017568001057952642,
+          "first_launch_s": 0.0012525999918580055,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3742,
+            "pool_mib": 0.73974609375
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3742,
+            "pool_mib": 0.73974609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.73828125,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.009062737574540354,
+            "max_cond": 8275.363803051392
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00119420001283288,
+            "median": 0.0012006500037387013,
+            "max": 0.0016663999995216727
+          },
+          "ns_per_member": 293.1274423190189
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 2341,
+          "predicted_s": 0.006665599998086691,
+          "first_launch_s": 0.003995599981863052,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 23028.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3749,
+            "pool_mib": 2.92724609375
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 23028.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3749,
+            "pool_mib": 2.92724609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 1.07421875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.008168312986171647,
+            "max_cond": 102681.29434771865
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00393970002187416,
+            "median": 0.003962399961892515,
+            "max": 0.004011000040918589
+          },
+          "ns_per_member": 241.84570079910372
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 9363,
+          "predicted_s": 0.016044000163674355,
+          "first_launch_s": 0.015279299987014383,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 23018.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3760,
+            "pool_mib": 11.67724609375
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 23018.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3760,
+            "pool_mib": 11.67724609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 2.32421875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.009103032204320521,
+            "max_cond": 1504.9584305892279
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.013851099996827543,
+            "median": 0.014441600011195987,
+            "max": 0.014482199971098453
+          },
+          "ns_per_member": 220.3613282958372
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 37450,
+          "predicted_s": 0.05792879988439381,
+          "first_launch_s": 0.05624740000348538,
+          "memory_before": {
+            "label": "before first launch, 262144 members",
+            "cuda_free_mib": 22982.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3796,
+            "pool_mib": 46.67724609375
+          },
+          "memory_after": {
+            "label": "after first launch, 262144 members",
+            "cuda_free_mib": 22982.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3796,
+            "pool_mib": 46.67724609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 3.32421875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.007213773926393468,
+            "max_cond": 10519.70694045336
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.054990800039377064,
+            "median": 0.055596599995624274,
+            "max": 0.05729809997137636
+          },
+          "ns_per_member": 212.0841979813548
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.042154207239042826,
+        "random_max_cond": 9640.07739351848,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.003958386350615792,
+          "P3": 0.0,
+          "W8": 0.08321132571015437,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.02177323824710408,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.44206956427306915,
+          "P3": 0.261098929062918
+        },
+        "launch_reserved_mib": {
+          "cuda": 0.0,
+          "smi": 0.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3732,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3732,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3732,
+          "pool_mib": 1.74560546875
+        }
+      ]
+    },
+    {
+      "variant": "shared",
+      "n": 63,
+      "precision": "fp32",
+      "threads_per_block": 2,
+      "storage_bytes_per_member": 18144,
+      "shared_bytes_per_block": 36288,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3746,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3746,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.01787720003630966,
+      "module_load_s": 0.005039700015913695,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 64,
+          "first_launch_s": 0.0018162999767810106,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3746,
+            "pool_mib": 0.06640625
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3746,
+            "pool_mib": 0.06640625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.06494140625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.004553856996057712,
+            "max_cond": 137.3281047875126
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.001681300054769963,
+            "median": 0.001700200024060905,
+            "max": 0.0017210000078193843
+          },
+          "ns_per_member": 13282.81268797582
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 512,
+          "predicted_s": 0.013768000062555075,
+          "first_launch_s": 0.0035131999757140875,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3750,
+            "pool_mib": 0.3291015625
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3750,
+            "pool_mib": 0.3291015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.32763671875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.003504624694654,
+            "max_cond": 141.429854289763
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0036223999923095107,
+            "median": 0.0036425500293262303,
+            "max": 0.00423590000718832
+          },
+          "ns_per_member": 3557.1777630138968
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 2048,
+          "predicted_s": 0.01694360002875328,
+          "first_launch_s": 0.014495300012640655,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3788,
+            "pool_mib": 1.3291015625
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3788,
+            "pool_mib": 1.3291015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -1.32763671875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.0034487045559786376,
+            "max_cond": 138.67185024559205
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.013734400039538741,
+            "median": 0.01378330000443384,
+            "max": 0.01432849996490404
+          },
+          "ns_per_member": 3365.0634776449806
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 8192,
+          "predicted_s": 0.05731399985961616,
+          "first_launch_s": 0.0547054999624379,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 23028.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3792,
+            "pool_mib": 5.2666015625
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 23028.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3792,
+            "pool_mib": 5.2666015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -1.26513671875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.004135345004381199,
+            "max_cond": 164.17430220863076
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.055505900003481656,
+            "median": 0.056060199975036085,
+            "max": 0.05658520001452416
+          },
+          "ns_per_member": 3421.6430648825735
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 32768,
+          "predicted_s": 0.22634080005809665,
+          "first_launch_s": 0.22423680004430935,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 23012.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3808,
+            "pool_mib": 21.0166015625
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 23012.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3811,
+            "pool_mib": 21.0166015625
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 3.0
+          },
+          "reserved_since_load_mib": -1.01513671875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.003825592919169788,
+            "max_cond": 135.61241166004646
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.2212186999968253,
+            "median": 0.2217528999899514,
+            "max": 0.22458460001507774
+          },
+          "ns_per_member": 3383.680724944327
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 131072,
+          "predicted_s": 0.898338400060311,
+          "outcome": "not run: predicted time over the watchdog margin"
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.032569835874438124,
+        "random_max_cond": 401904.66229940765,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.0004035003128803648,
+          "P3": 0.0,
+          "W8": 0.04426135796639933,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.01777661567691717,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.2691265327056554,
+          "P3": 0.2945953580257663
+        },
+        "launch_reserved_mib": {
+          "cuda": 4.0,
+          "smi": 4.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3746,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3746,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 23028.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3750,
+          "pool_mib": 4.86279296875
+        }
+      ]
+    },
+    {
+      "variant": "shared",
+      "n": 15,
+      "precision": "fp64",
+      "threads_per_block": 17,
+      "storage_bytes_per_member": 2820,
+      "shared_bytes_per_block": 47940,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3790,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3790,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.017753300024196506,
+      "module_load_s": 0.004808300000149757,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 8,
+          "first_launch_s": 0.00029339996399357915,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3790,
+            "pool_mib": 0.0224609375
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3790,
+            "pool_mib": 0.0224609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.02099609375,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.012105136006630325,
+            "max_cond": 685.0108679478993
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00015600002370774746,
+            "median": 0.0001563999685458839,
+            "max": 0.00018339999951422215
+          },
+          "ns_per_member": 1221.874754264718
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 61,
+          "predicted_s": 0.0014671999961137772,
+          "first_launch_s": 0.000228899996727705,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3790,
+            "pool_mib": 0.15576171875
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3790,
+            "pool_mib": 0.15576171875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.154296875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.010986498079606152,
+            "max_cond": 559.6018123431503
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00016110000433400273,
+            "median": 0.00017369998386129737,
+            "max": 0.000228899996727705
+          },
+          "ns_per_member": 169.6288904895482
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 241,
+          "predicted_s": 0.00091559998691082,
+          "first_launch_s": 0.00023279996821656823,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3790,
+            "pool_mib": 0.67138671875
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3790,
+            "pool_mib": 0.67138671875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.669921875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.011817747940063043,
+            "max_cond": 349.68892379377917
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00016910000704228878,
+            "median": 0.0001829999964684248,
+            "max": 0.00021840003319084644
+          },
+          "ns_per_member": 44.67773351279902
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 964,
+          "predicted_s": 0.0008736001327633858,
+          "first_launch_s": 0.0006921999738551676,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 23030.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3792,
+            "pool_mib": 2.67138671875
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 23030.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3792,
+            "pool_mib": 2.67138671875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.669921875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.010840824632255188,
+            "max_cond": 669.3027403417295
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0006333999917842448,
+            "median": 0.0006500500021502376,
+            "max": 0.0006830000202171504
+          },
+          "ns_per_member": 39.675903451552585
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 3856,
+          "predicted_s": 0.002732000080868602,
+          "first_launch_s": 0.0025824999902397394,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 23022.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3800,
+            "pool_mib": 10.67138671875
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 23022.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3800,
+            "pool_mib": 10.67138671875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.669921875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.01544095656551205,
+            "max_cond": 2790.4619532341485
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0024847000022418797,
+            "median": 0.0025067000242415816,
+            "max": 0.0025715999654494226
+          },
+          "ns_per_member": 38.24920691286593
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 15421,
+          "predicted_s": 0.01028639986179769,
+          "first_launch_s": 0.009572500013746321,
+          "memory_before": {
+            "label": "before first launch, 262144 members",
+            "cuda_free_mib": 22990.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3832,
+            "pool_mib": 42.67138671875
+          },
+          "memory_after": {
+            "label": "after first launch, 262144 members",
+            "cuda_free_mib": 22990.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3832,
+            "pool_mib": 42.67138671875
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.669921875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.020624818992472236,
+            "max_cond": 925.4177867711277
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.00901689997408539,
+            "median": 0.009497150022070855,
+            "max": 0.010233599983621389
+          },
+          "ns_per_member": 36.2287522204241
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.06802319743681064,
+        "random_max_cond": 93215.63614459216,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.0,
+          "P3": 0.0,
+          "W8": 0.38833523607284226,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.039481130647067486,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.21449934685839675,
+          "P3": 0.0
+        },
+        "launch_reserved_mib": {
+          "cuda": 0.0,
+          "smi": 0.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3791,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3791,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3791,
+          "pool_mib": 0.91064453125
+        }
+      ]
+    },
+    {
+      "variant": "shared",
+      "n": 35,
+      "precision": "fp64",
+      "threads_per_block": 4,
+      "storage_bytes_per_member": 12180,
+      "shared_bytes_per_block": 48720,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3752,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3752,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.01740320003591478,
+      "module_load_s": 0.004657400015275925,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 32,
+          "first_launch_s": 0.001173200027551502,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3752,
+            "pool_mib": 0.05908203125
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3752,
+            "pool_mib": 0.05908203125
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.0576171875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.006714474768673914,
+            "max_cond": 14487.140747024625
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0009703999967314303,
+            "median": 0.0009754000348038971,
+            "max": 0.0012812999775633216
+          },
+          "ns_per_member": 7620.312771905446
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 256,
+          "predicted_s": 0.010250399820506573,
+          "first_launch_s": 0.0011684999917633832,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3793,
+            "pool_mib": 0.3505859375
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3793,
+            "pool_mib": 0.3505859375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.34912109375,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.00577870885682896,
+            "max_cond": 84857.1453966783
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0010338000138290226,
+            "median": 0.0010363999754190445,
+            "max": 0.0013476000167429447
+          },
+          "ns_per_member": 1012.1093509951606
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 1024,
+          "predicted_s": 0.005390400066971779,
+          "first_launch_s": 0.004202700045425445,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3793,
+            "pool_mib": 1.4599609375
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3793,
+            "pool_mib": 1.4599609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -1.45849609375,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.006337706785041694,
+            "max_cond": 20985.24719463883
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.004072800045832992,
+            "median": 0.004115649964660406,
+            "max": 0.005435400002170354
+          },
+          "ns_per_member": 1004.7973546534195
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 4096,
+          "predicted_s": 0.021741600008681417,
+          "first_launch_s": 0.015602600004058331,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 23026.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3799,
+            "pool_mib": 5.8349609375
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 23026.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3800,
+            "pool_mib": 5.8349609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 1.0
+          },
+          "reserved_since_load_mib": 0.16650390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.007926573559901583,
+            "max_cond": 5882.146970203642
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.015433599997777492,
+            "median": 0.01578080002218485,
+            "max": 0.015798999986145645
+          },
+          "ns_per_member": 963.1835951040557
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 16384,
+          "predicted_s": 0.06319599994458258,
+          "first_launch_s": 0.06268430000636727,
+          "memory_before": {
+            "label": "before first launch, 65536 members",
+            "cuda_free_mib": 23008.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3818,
+            "pool_mib": 23.3349609375
+          },
+          "memory_after": {
+            "label": "after first launch, 65536 members",
+            "cuda_free_mib": 23008.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3818,
+            "pool_mib": 23.3349609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 0.66650390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.00769754385400612,
+            "max_cond": 1526897.385135321
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.06344540003919974,
+            "median": 0.06397909997031093,
+            "max": 0.06399609998334199
+          },
+          "ns_per_member": 976.2435908555744
+        },
+        {
+          "members": 262144,
+          "grid_blocks": 65536,
+          "predicted_s": 0.25598439993336797,
+          "first_launch_s": 0.2510450999834575,
+          "memory_before": {
+            "label": "before first launch, 262144 members",
+            "cuda_free_mib": 22938.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3892,
+            "pool_mib": 93.3349609375
+          },
+          "memory_after": {
+            "label": "after first launch, 262144 members",
+            "cuda_free_mib": 22938.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3892,
+            "pool_mib": 93.3349609375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": 0.66650390625,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.006291616661954622,
+            "max_cond": 16966.78833065277
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.2457764000282623,
+            "median": 0.24667779996525496,
+            "max": 0.24797470000339672
+          },
+          "ns_per_member": 941.0011290178488
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.045901934790892746,
+        "random_max_cond": 13717.37746129564,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.0,
+          "P3": 0.0,
+          "W8": 0.07586231684429474,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.011423421027850955,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.043247525742332725,
+          "P3": 0.0
+        },
+        "launch_reserved_mib": {
+          "cuda": 4.0,
+          "smi": 4.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3751,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3751,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 23028.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3755,
+          "pool_mib": 3.48876953125
+        }
+      ]
+    },
+    {
+      "variant": "shared",
+      "n": 63,
+      "precision": "fp64",
+      "threads_per_block": 1,
+      "storage_bytes_per_member": 36036,
+      "shared_bytes_per_block": 36036,
+      "memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3781,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3781,
+          "pool_mib": 0.00146484375
+        }
+      ],
+      "compile_s": 0.01706679997732863,
+      "module_load_s": 0.0055247999844141304,
+      "launches": [
+        {
+          "members": 128,
+          "grid_blocks": 128,
+          "first_launch_s": 0.004176799964625388,
+          "memory_before": {
+            "label": "before first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3781,
+            "pool_mib": 0.1298828125
+          },
+          "memory_after": {
+            "label": "after first launch, 128 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3781,
+            "pool_mib": 0.1298828125
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.12841796875,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.003502420826154123,
+            "max_cond": 7527.270469856679
+          },
+          "outcome": "ok",
+          "reps": 20,
+          "launch_s": {
+            "min": 0.0041040999931283295,
+            "median": 0.004134399991016835,
+            "max": 0.004469599982257932
+          },
+          "ns_per_member": 32299.999929819023
+        },
+        {
+          "members": 1024,
+          "grid_blocks": 1024,
+          "predicted_s": 0.03575679985806346,
+          "first_launch_s": 0.016571399988606572,
+          "memory_before": {
+            "label": "before first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3781,
+            "pool_mib": 0.65380859375
+          },
+          "memory_after": {
+            "label": "after first launch, 1024 members",
+            "cuda_free_mib": 23032.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3781,
+            "pool_mib": 0.65380859375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.65234375,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.004654572972299671,
+            "max_cond": 16945.526603149636
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.016517599986400455,
+            "median": 0.016559100011363626,
+            "max": 0.016581000003498048
+          },
+          "ns_per_member": 16170.99610484729
+        },
+        {
+          "members": 4096,
+          "grid_blocks": 4096,
+          "predicted_s": 0.06632400001399219,
+          "first_launch_s": 0.06598900002427399,
+          "memory_before": {
+            "label": "before first launch, 4096 members",
+            "cuda_free_mib": 23030.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3783,
+            "pool_mib": 2.62255859375
+          },
+          "memory_after": {
+            "label": "after first launch, 4096 members",
+            "cuda_free_mib": 23030.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3783,
+            "pool_mib": 2.62255859375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.62109375,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.003978786809604514,
+            "max_cond": 30404.820630887425
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.06591549998847768,
+            "median": 0.06595849996665493,
+            "max": 0.06647819996578619
+          },
+          "ns_per_member": 16103.149405921613
+        },
+        {
+          "members": 16384,
+          "grid_blocks": 16384,
+          "predicted_s": 0.26591279986314476,
+          "first_launch_s": 0.26391069998499006,
+          "memory_before": {
+            "label": "before first launch, 16384 members",
+            "cuda_free_mib": 23022.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3790,
+            "pool_mib": 10.49755859375
+          },
+          "memory_after": {
+            "label": "after first launch, 16384 members",
+            "cuda_free_mib": 23022.0,
+            "cuda_total_mib": 24563.5,
+            "smi_used_mib": 3790,
+            "pool_mib": 10.49755859375
+          },
+          "launch_reserved_mib": {
+            "cuda": 0.0,
+            "smi": 0.0
+          },
+          "reserved_since_load_mib": -0.49609375,
+          "gate": {
+            "passed": true,
+            "all_success": true,
+            "sample": 64,
+            "max_ratio_to_n_eps_unit": 0.0040172709504648525,
+            "max_cond": 7665.2936392057245
+          },
+          "outcome": "ok",
+          "reps": 5,
+          "launch_s": {
+            "min": 0.2635463000042364,
+            "median": 0.2644228999852203,
+            "max": 0.26528470002813265
+          },
+          "ns_per_member": 16139.093016676043
+        },
+        {
+          "members": 65536,
+          "grid_blocks": 65536,
+          "predicted_s": 1.0611388001125306,
+          "outcome": "not run: predicted time over the watchdog margin"
+        }
+      ],
+      "check": {
+        "passed": true,
+        "bound": "max|Mx-r| <= 2 n eps (norm_inf(M) max|x| + max|r|), in float64 (spec T20)",
+        "n_matrices": 256,
+        "n_random": 248,
+        "random_max_ratio_to_n_eps_unit": 0.025855655923998695,
+        "random_max_cond": 208274.55318542942,
+        "special_ratio_to_n_eps_unit": {
+          "TP": 0.0,
+          "P3": 0.0,
+          "W8": 0.06708910983386122,
+          "cyclic": 0.0,
+          "tiny first pivot": 0.016749231711902644,
+          "rank one": null,
+          "zero": null,
+          "NaN pivot": null
+        },
+        "special_status": {
+          "TP": 0,
+          "P3": 0,
+          "W8": 0,
+          "cyclic": 0,
+          "tiny first pivot": 0,
+          "rank one": 4,
+          "zero": 4,
+          "NaN pivot": 3
+        },
+        "statuses_as_expected": true,
+        "solution_error_in_eps_max_abs_x": {
+          "TP": 0.07481719000772785,
+          "P3": 0.0
+        },
+        "launch_reserved_mib": {
+          "cuda": 8.0,
+          "smi": 8.0
+        }
+      },
+      "check_memory": [
+        {
+          "label": "context created",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3782,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "module loaded",
+          "cuda_free_mib": 23032.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3782,
+          "pool_mib": 0.00146484375
+        },
+        {
+          "label": "after the lu_given launch",
+          "cuda_free_mib": 23024.0,
+          "cuda_total_mib": 24563.5,
+          "smi_used_mib": 3790,
+          "pool_mib": 9.72314453125
+        }
+      ]
+    }
+  ]
+}

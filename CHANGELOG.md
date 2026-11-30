@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   conditions of the paper's Table 2, stiff accuracy, the embedded order,
   the stability functions and the continuous extension. No solver uses it
   yet.
+- ADR 0008 spike (`benchmarks/spike/lu_spike.py`, measurements in
+  `benchmarks/spike/lu_spike_rtx4090.json`) passed on the RTX 4090; result
+  recorded in the ADR. Dense pivoted LU with eight solves in thread-local
+  memory launches at 15, 35 and 63 states at both precisions up to 262144
+  members, so the decision stands. Finding: thread-local storage reserves
+  device memory once, independent of the member count (2.4 GB at 35 states
+  in FP64 on this GPU). Design measurements on the development GPU, not
+  benchmark results.
 
 ### Changed
 

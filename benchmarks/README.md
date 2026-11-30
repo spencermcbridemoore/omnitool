@@ -111,5 +111,6 @@ including H2D, D2H and the transpose) are 1360 at FP64 and 21000 at FP32 for
   sit within a few percent of their minimum. Single-run CPU times carry the
   usual desktop noise.
 
-The `spike/` directory holds the ADR 0004 throwaway spike and is not a
-benchmark.
+The `spike/` directory holds the throwaway spikes of ADR 0004
+(`nvrtc_spike.py`) and ADR 0008 (`lu_spike.py`, with its measurements in
+`lu_spike_rtx4090.json`). They are design measurements, not benchmarks.
