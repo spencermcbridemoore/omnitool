@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tests T10–T23 calibrated on the host, the RydIQule adapter contract and
   the baseline and benchmark plan. ADRs 0006–0013 record the rulings behind
   it.
+- `omnitool.tableaus.rodas5p`: the Rodas5P tableau (Steinebach 2023),
+  transcribed verbatim as decimal strings from OrdinaryDiffEq.jl (MIT) at a
+  pinned commit, with `as_arrays` and the `render_c` device-header text, and
+  its acceptance test T10 (`tests/test_tableau_rodas5p.py`): the 17 order
+  conditions of the paper's Table 2, stiff accuracy, the embedded order,
+  the stability functions and the continuous extension. No solver uses it
+  yet.
 
 ### Changed
 
