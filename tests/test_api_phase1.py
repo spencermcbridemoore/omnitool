@@ -1,10 +1,10 @@
 """Phase 1 API validation and the backend registry (Phase 1 spec §2, §4.3, §4.4, T16(e), T21).
 
-Everything here runs without an integrator for ``method="rodas5p"``: a call
-that passes validation ends in ``NotImplementedError`` from the registry
-until a backend implements the method. Those assertions go through
-:func:`_passes_validation`, the one place to change when ``cpu`` registers
-Rodas5P.
+A call that passes validation runs on ``cpu``, which implements
+``method="rodas5p"``; the inline problems are tiny, so
+:func:`_passes_validation` solves them and checks that every member returns
+``Status.SUCCESS``. ``cuda`` does not implement Rodas5P yet: a valid call
+there ends in ``NotImplementedError`` from the registry, without a device.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import pytest
 import omnitool
 import omnitool.backends as backends
 import omnitool.scheduling
-from omnitool import AffineProblem, Problem
+from omnitool import AffineProblem, Problem, Status
 from problems import S2
 
 T_SAVE = np.array([0.0, 0.5, 1.0])
@@ -70,14 +70,10 @@ def _call(problem: AffineProblem | Problem, **kw: Any) -> omnitool.BatchResult:
 
 
 def _passes_validation(problem: AffineProblem, **kw: Any) -> None:
-    """The call is valid; no backend implements rodas5p in this commit, so it ends there.
-
-    Replace the body with a real solve and a status check once ``cpu``
-    registers ``("cpu", "rodas5p")``.
-    """
-    assert backends.available("rodas5p") == ()
-    with pytest.raises(NotImplementedError, match="not implemented yet"):
-        _call(problem, **kw)
+    """The call is valid: it runs on ``cpu`` and every member returns ``SUCCESS``."""
+    assert "cpu" in backends.available("rodas5p")
+    res = _call(problem, **kw)
+    assert np.all(res.status == Status.SUCCESS), res.status
 
 
 # --------------------------------------------------------------------------
@@ -89,9 +85,11 @@ def test_registry_is_keyed_by_backend_and_method() -> None:
     assert backends.METHODS == ("dopri5", "rodas5p")
     assert backends.available() == ("cpu", "cuda")
     assert backends.available("dopri5") == ("cpu", "cuda")
-    assert backends.available("rodas5p") == ()
+    assert backends.available("rodas5p") == ("cpu",)
     assert callable(backends.get("cpu"))
     assert callable(backends.get("cpu", "dopri5"))
+    assert callable(backends.get("cpu", "rodas5p"))
+    assert callable(backends.get_group_sums("cpu"))
 
 
 def test_registry_errors() -> None:
@@ -102,11 +100,17 @@ def test_registry_errors() -> None:
     with pytest.raises(ValueError, match="method must be one of"):
         backends.available("radau")
     with pytest.raises(NotImplementedError, match="not implemented yet"):
-        backends.get("cpu", "rodas5p")
+        backends.get("cuda", "rodas5p")
     with pytest.raises(NotImplementedError, match="not implemented yet"):
-        backends.get_group_sums("cpu")
+        backends.get_group_sums("cuda")
     with pytest.raises(ValueError, match="backend must be one of"):
         backends.get_group_sums("numba")
+
+
+def test_rodas5p_on_cuda_is_not_implemented_yet() -> None:
+    """Raised by the registry after validation, so it needs no device."""
+    with pytest.raises(NotImplementedError, match="not implemented yet"):
+        _call(AFFINE, backend="cuda")
 
 
 # --------------------------------------------------------------------------
@@ -344,9 +348,12 @@ def test_time_dependent_g_with_flag_on_is_not_checked() -> None:
 
 
 def test_nan_parameter_is_not_the_checks_business() -> None:
+    """The NaN reaches the solver, which ends that member with ``NON_FINITE`` (T18)."""
     params = np.ones((N_MEMBERS, 1))
     params[1, 0] = np.nan
-    _passes_validation(_affine(coeff=_const_coeff, time_dependent=False), params=params)
+    res = _call(_affine(coeff=_const_coeff, time_dependent=False), params=params)
+    assert res.status[1] == Status.NON_FINITE
+    assert np.all(res.status[[0, 2, 3]] == Status.SUCCESS)
 
 
 @pytest.mark.parametrize(("member", "checked"), [(15, True), (16, False)])
@@ -363,7 +370,11 @@ def test_only_the_first_16_members_are_checked(member: int, checked: bool) -> No
 
 
 def test_check_sees_the_callers_float64_parameters() -> None:
-    """At FP32 the check evaluates the caller's float64 values, not the cast ones."""
+    """At FP32 the check evaluates the caller's float64 values, not the cast ones.
+
+    The check makes the first two calls per member (``t0`` and ``t_end``); the
+    solver's calls that follow are in the run's precision.
+    """
     seen: list[np.dtype] = []
 
     def coeff(t: np.floating, p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -373,8 +384,10 @@ def test_check_sees_the_callers_float64_parameters() -> None:
     _passes_validation(
         _affine(coeff=coeff, time_dependent=False), precision="fp32", rtol=1e-4, atol=1e-6
     )
-    assert seen
-    assert all(dt == np.float64 for dt in seen)
+    n_check = 2 * N_MEMBERS
+    assert len(seen) > n_check
+    assert all(dt == np.float64 for dt in seen[:n_check])
+    assert all(dt == np.float32 for dt in seen[n_check:])
 
 
 def test_complex_block_raises() -> None:

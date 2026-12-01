@@ -31,11 +31,14 @@ METHODS: tuple[str, ...] = ("dopri5", "rodas5p")
 # (backend, method) -> (module, attribute) of the chunk entry point.
 _ENTRY_POINTS: dict[tuple[str, str], tuple[str, str]] = {
     ("cpu", "dopri5"): ("omnitool.backends.cpu", "solve_batch_cpu"),
+    ("cpu", "rodas5p"): ("omnitool.backends.cpu", "solve_rodas5p_cpu"),
     ("cuda", "dopri5"): ("omnitool.backends.cuda", "solve_batch_cuda"),
 }
 
 # backend -> (module, attribute) of the group-sum function (Phase 1 spec §4.4, ADR 0012).
-_GROUP_SUMS: dict[str, tuple[str, str]] = {}
+_GROUP_SUMS: dict[str, tuple[str, str]] = {
+    "cpu": ("omnitool.backends.cpu", "group_sums_cpu"),
+}
 
 
 class ChunkResult(NamedTuple):

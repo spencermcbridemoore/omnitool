@@ -44,8 +44,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a central difference (T21). `omnitool.assembly` builds the union sparsity
   pattern and the value tables the Rodas5P kernel will render (T23 on
   `cpu`). `tests/problems_affine.py` defines problems L, S1, Q, PR and D
-  and the LU matrices of spec §7. An `AffineProblem` cannot be integrated
-  yet: `solve_batch` ends in `NotImplementedError` on both backends.
+  and the LU matrices of spec §7.
+- Rodas5P on the `cpu` backend (spec §3, §5): the plain-NumPy reference
+  `omnitool.reference.rodas5p_numpy`, written from the spec, Steinebach
+  (2023) and Hairer & Wanner II and importing only `numpy` and the tableau
+  module, with both save modes (`"clip"`, the default, and `"dense"`), the
+  predictive controller, the initial step with its floor, linear solves
+  through `numpy.linalg.solve`, and the counters `n_lu`, `n_solve` and
+  `n_fev`. `solve_batch(affine_problem, ..., backend="cpu")` now integrates,
+  with observables (`obs`, `save_state=False`) and weighted group sums
+  (`obs_grouped`) computed in the device's summation order. New status code
+  `SINGULAR_MATRIX` (4) in `status.h` and `omnitool.Status`. Acceptance
+  tests T11–T18 and T22 pass on `cpu` at both precisions with the spec's
+  thresholds. `method="rodas5p"` on `cuda` raises `NotImplementedError`
+  until the kernel exists (spec §11 step 6); the Rodas5P tests are
+  parameterised over the backends that implement the method.
 
 ### Changed
 

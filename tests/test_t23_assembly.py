@@ -5,6 +5,12 @@ accumulates ``V[0] + sum_k g_k V[k+1]`` sequentially in ``k`` in the run's
 precision. The result must equal the float64 ``a0 + sum g_k b[k]`` (with
 float64 ``g``) elementwise to ``(n_coeff + 2) eps (|a0| + sum |g_k| |b[k]|)``,
 and likewise the forcing.
+
+:func:`test_backend_assembly_matches_float64` applies the same bound to the
+assembly each Rodas5P backend actually performs: on ``cpu`` that is
+:func:`omnitool.reference.rodas5p_numpy.system`, which may not import
+:mod:`omnitool.assembly` (T19), so the host tables and the reference are
+covered separately.
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ import pytest
 
 import problems_affine as pa
 from omnitool import assembly
+from omnitool.reference import rodas5p_numpy
 
 DTYPES = {"fp32": np.float32, "fp64": np.float64}
 D = pa.D_PROBLEM
@@ -36,6 +43,49 @@ def test_assembly_matches_float64(precision: str, case: pa.AffineCase, t: float)
     g, _ = D.coeff_numpy(dtype(t), case.params.astype(dtype))
     assert g.dtype == np.dtype(dtype)
     a, c = assembly.assemble(tables, g)
+    assert a.dtype == np.dtype(dtype)
+    assert c.dtype == np.dtype(dtype)
+
+    g64, _ = D.coeff_numpy(np.float64(t), case.params)
+    a_ref = D.a0 + np.tensordot(g64, D.b, axes=1)
+    c_ref = D.c0 + g64 @ D.d
+    a_scale = np.abs(D.a0) + np.tensordot(np.abs(g64), np.abs(D.b), axes=1)
+    c_scale = np.abs(D.c0) + np.abs(g64) @ np.abs(D.d)
+    factor = (D.n_coeff + 2) * eps
+
+    a_err = np.abs(a.astype(np.float64) - a_ref)
+    c_err = np.abs(c.astype(np.float64) - c_ref)
+    assert np.all(a_err <= factor * a_scale), f"worst {np.max(a_err):.3e}"
+    assert np.all(c_err <= factor * c_scale), f"worst {np.max(c_err):.3e}"
+
+
+def _backend_assembly(
+    backend: str, params: np.ndarray, t: float, dtype: type[np.floating]
+) -> tuple[np.ndarray, np.ndarray]:
+    """``A(t, p)`` and ``c(t, p)`` of problem D as ``backend`` assembles them, in ``dtype``."""
+    if backend == "cpu":
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # spec §2: the blocks are cast without a warning
+            system = rodas5p_numpy.make_system(
+                D.a0, D.c0, D.b, D.d, D.coeff_numpy, D.time_dependent, dtype
+            )
+        g, _ = D.coeff_numpy(dtype(t), params.astype(dtype))
+        assert g.dtype == np.dtype(dtype)
+        return rodas5p_numpy.system(system, g)
+    raise NotImplementedError(
+        f"the assembly entry point on backend {backend!r} comes with step 6 of the "
+        "order of work (docs/PHASE1_SPEC.md §11)"
+    )
+
+
+@pytest.mark.parametrize("t", [0.0, 1.3, 4.0])
+@pytest.mark.parametrize("case", pa.D_CASES, ids=[c.name for c in pa.D_CASES])
+def test_backend_assembly_matches_float64(
+    rodas5p_backend: str, precision: str, case: pa.AffineCase, t: float
+) -> None:
+    dtype = DTYPES[precision]
+    eps = float(np.finfo(dtype).eps)
+    a, c = _backend_assembly(rodas5p_backend, case.params, t, dtype)
     assert a.dtype == np.dtype(dtype)
     assert c.dtype == np.dtype(dtype)
 

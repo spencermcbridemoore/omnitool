@@ -128,6 +128,26 @@ def solve_batch(
     ``save_state=False``, ``groups`` and ``weights`` (ADR 0012) are
     available for Rodas5P only.
 
+    Two things a ``SUCCESS`` from ``method="rodas5p"`` does not promise
+    (``docs/PHASE1_SPEC.md`` §3.6 and §3.7):
+
+    - ``save_mode="dense"`` is not error-controlled. The interpolant's error
+      is about ``2e-4 h^5 |y^(5)|`` whatever the stiffness, while on a stiff
+      member sitting on its slow manifold the controller takes steps far
+      larger than the interpolant can follow: on the Prothero-Robinson test
+      problem with ``lambda = 1e5`` at ``(rtol, atol) = (1e-7, 1e-9)`` the
+      interpolated save times are wrong by 400 times ``rtol * ymax + atol``
+      with status ``SUCCESS``. Use it only when stiff members move little
+      between save times; ``"clip"``, the default, lands a step on every save
+      time, so every saved value is a step endpoint.
+    - The error estimate does not see a weakly damped oscillation once
+      ``omega * h`` exceeds about 5: Rodas5P, like every L-stable one-step
+      method, then damps an oscillation that the exact solution keeps, and
+      nothing flags it. An oscillation whose amplitude is only a few orders
+      above ``atol`` can therefore be lost; on the 15-state stiff test problem
+      the error reaches about 60 times ``rtol * ymax + atol``. Tighten
+      ``atol`` relative to the amplitude that matters.
+
     See the two specs for the contract on shapes, casting and error
     conditions.
     """
