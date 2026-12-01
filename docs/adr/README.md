@@ -20,3 +20,4 @@ superseded record keeps its file and gains a "Superseded by" line.
 | [0012](0012-observables-and-group-sums.md) | On-chip observables and deterministic group sums |
 | [0013](0013-save-time-policy-for-rodas5p.md) | Save-time policy for Rodas5P |
 | [0014](0014-member-chunking.md) | Member chunking; suspend/resume is decided later |
+| [0015](0015-rydiqule-extraction-entry-point.md) | The RydIQule extraction calls `generate_eom`; the `solver=` hook is the test oracle (proposed) |

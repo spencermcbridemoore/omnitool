@@ -33,6 +33,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in FP64 on this GPU). Design measurements on the development GPU, not
   benchmark results.
 
+- The optional extra `omnitool[rydiqule]` (pins `rydiqule==2.1.3`) and the
+  extraction half of the RydIQule adapter, `omnitool.adapters.rydiqule`:
+  `extract_blocks(sensor, doppler=...)` builds the shared blocks
+  `a0, c0, b[k], d[k]` of a RydIQule `Sensor` by unit perturbations of its
+  scanned parameters, with one block per Doppler dimension and two per
+  time-dependent coupling, as NumPy arrays with a labelled description of
+  every coefficient and parameter; `doppler_mesh` returns RydIQule's
+  velocity classes and weights. A scanned `phase` is refused. Adapter tests
+  AD1 and AD2 (`tests/adapters/`) pass against rydiqule 2.1.3 and run in
+  their own CI job; they are skipped without the extra. ADR 0015
+  (proposed) records the choice of RydIQule entry point. It builds no
+  `AffineProblem` and runs no solver yet.
+
 ### Changed
 
 - Phase 1 spec amended (ADR 0014): `solve_batch` gains `chunk_size`, which
