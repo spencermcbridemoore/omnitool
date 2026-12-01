@@ -32,8 +32,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   device memory once, independent of the member count (2.4 GB at 35 states
   in FP64 on this GPU). Design measurements on the development GPU, not
   benchmark results.
+- The host side of the Phase 1 API (spec §2, §4.2, §4.3), with no Rodas5P
+  integrator yet: `omnitool.AffineProblem`; `solve_batch` validates and
+  dispatches `method`, `save_mode`, `sort_key`, `chunk_size`, `observables`,
+  `save_state`, `groups` and `weights`; `BatchResult` gains `n_lu`,
+  `n_solve`, `obs`, `obs_grouped`, `lane_utilisation` and `chunk_seconds`.
+  Sorting by `sort_key` and chunking by `chunk_size` are host logic above
+  the backends (`omnitool.scheduling`) and already apply to DOPRI5 on `cpu`
+  and `cuda`, with per-member results bitwise independent of both.
+  `omnitool.check_coefficients` compares a coefficient function's `dg` with
+  a central difference (T21). `omnitool.assembly` builds the union sparsity
+  pattern and the value tables the Rodas5P kernel will render (T23 on
+  `cpu`). `tests/problems_affine.py` defines problems L, S1, Q, PR and D
+  and the LU matrices of spec §7. An `AffineProblem` cannot be integrated
+  yet: `solve_batch` ends in `NotImplementedError` on both backends.
 
 ### Changed
+
+- `BatchResult.y` is typed `np.ndarray | None` (it is `None` with
+  `save_state=False`), and the backend registry is keyed by method:
+  `omnitool.backends.available(method)` and `get(name, method)`. The `cuda`
+  DOPRI5 entry point now times its launch (Python only; the kernel is
+  unchanged).
 
 - Phase 1 spec amended (ADR 0014): `solve_batch` gains `chunk_size`, which
   splits the launch order into chunks of members launched one after another

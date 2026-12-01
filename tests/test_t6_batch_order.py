@@ -74,6 +74,7 @@ def test_permuting_members_only_permutes_outputs(
     inv = np.argsort(perm)
     permuted = _run(backend, precision, problem, y0[perm], params[perm])
 
+    assert permuted.y is not None
     assert np.array_equal(permuted.y[inv], direct.y)
     assert np.array_equal(permuted.status[inv], direct.status)
     assert np.array_equal(permuted.n_accepted[inv], direct.n_accepted)
@@ -107,5 +108,6 @@ def test_batch_spans_several_blocks(backend: str, precision: str) -> None:
     )
     assert np.all(res.status == Status.SUCCESS)
     assert np.all(res.n_accepted == 10)
+    assert res.y is not None
     assert np.all(np.isfinite(res.y))
     assert np.array_equal(res.y, np.broadcast_to(res.y[:1], res.y.shape))

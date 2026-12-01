@@ -24,6 +24,7 @@ def test_max_steps_reports_and_leaves_nan(backend: str, precision: str) -> None:
                 max_steps=100)  # fmt: skip
     assert res.status[0] == Status.MAX_STEPS
     assert res.n_accepted[0] + res.n_rejected[0] == 100
+    assert res.y is not None
     finite = np.all(np.isfinite(res.y[0]), axis=1)
     assert finite[0], "t0 is always reached"
     assert not finite[-1], "t_end was not reached"
@@ -55,6 +56,7 @@ def test_singularity_never_reports_success(backend: str, precision: str) -> None
         backend=backend,
     )
     assert res.status[0] in (Status.STEP_TOO_SMALL, Status.NON_FINITE), Status(res.status[0])
+    assert res.y is not None
     assert np.isnan(res.y[0, -1, 0])
 
 

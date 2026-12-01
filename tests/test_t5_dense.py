@@ -72,6 +72,7 @@ def test_driver_uses_same_dense_output(backend: str, h: float) -> None:
     _y0, y1, _d0, d_half, _d1 = one_step_dense(backend, h)
     assert res.status[0] == 0
     assert res.n_accepted[0] == 1
+    assert res.y is not None
     assert np.array_equal(res.y[0, 0], S2.y0)
     assert np.array_equal(res.y[0, 1], d_half)
     assert np.array_equal(res.y[0, 2], y1)

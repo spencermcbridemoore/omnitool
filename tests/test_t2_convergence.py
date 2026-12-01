@@ -43,6 +43,7 @@ def _endpoints(
         )
         assert res.status[0] == 0
         assert res.n_rejected[0] == 0
+        assert res.y is not None
         hs.append(h)
         ys.append(res.y[0, -1].astype(np.float64))
     return np.array(hs), np.array(ys)

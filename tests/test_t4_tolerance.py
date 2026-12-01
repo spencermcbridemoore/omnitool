@@ -33,5 +33,6 @@ def test_tolerance_scaled_agreement(
     bound = BOUND_FACTOR * (rtol * ymax + atol)
     res = solve(backend, case, precision=precision, t_save=t_save, rtol=rtol, atol=atol)
     assert res.status[0] == Status.SUCCESS
+    assert res.y is not None
     err = np.max(np.abs(res.y[0].astype(np.float64) - y_ref))
     assert err <= bound, f"max error {err:.3e} exceeds {bound:.3e} (rtol={rtol}, atol={atol})"

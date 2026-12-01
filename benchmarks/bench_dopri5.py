@@ -50,7 +50,7 @@ from typing import Any
 import numpy as np
 
 import omnitool
-from omnitool import BatchResult, Status, kernels
+from omnitool import BatchResult, Status, kernels, scheduling
 from omnitool.api import PRECISIONS
 from omnitool.backends import cuda as cuda_backend
 from omnitool.backends import nvrtc
@@ -101,6 +101,7 @@ def gate(
     label: str,
 ) -> dict[str, Any]:
     """Assert T4 on a seeded sample of members; return what the manifest records."""
+    assert res.y is not None
     n_members = res.y.shape[0]
     bad = np.flatnonzero(res.status != int(Status.SUCCESS))
     if bad.size:
@@ -138,6 +139,7 @@ def gate(
 
 
 def step_stats(res: BatchResult) -> dict[str, Any]:
+    assert res.y is not None
     out: dict[str, Any] = {}
     for name in ("n_accepted", "n_rejected", "n_fev"):
         a = getattr(res, name)
@@ -172,6 +174,7 @@ def inputs_sha256(
 
 
 def outputs_sha256(res: BatchResult) -> str:
+    assert res.y is not None
     return sha256_arrays(res.y, res.status, res.n_accepted, res.n_rejected, res.n_fev, res.h_last)
 
 
@@ -324,7 +327,22 @@ class GpuRunner:
         y = np.ascontiguousarray(out_h.transpose(2, 0, 1))
         t4 = time.perf_counter()
 
-        res = BatchResult(y, status, n_accepted, n_rejected, n_fev, h_last)
+        res = BatchResult(
+            y,
+            status,
+            n_accepted,
+            n_rejected,
+            n_fev,
+            h_last,
+            n_lu=np.zeros(n_members, dtype=np.int32),
+            n_solve=np.zeros(n_members, dtype=np.int32),
+            obs=None,
+            obs_grouped=None,
+            lane_utilisation=scheduling.lane_utilisation(
+                n_accepted.astype(np.int64) + n_rejected.astype(np.int64)
+            ),
+            chunk_seconds=np.array([t2 - t1], dtype=np.float64),
+        )
         split = {
             "h2d_s": t1 - t0,
             "kernel_s": t2 - t1,
@@ -363,6 +381,7 @@ def summarise(values: list[float]) -> dict[str, float]:
 
 
 def save_raw(path: Path, res: BatchResult) -> None:
+    assert res.y is not None
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(
         path,

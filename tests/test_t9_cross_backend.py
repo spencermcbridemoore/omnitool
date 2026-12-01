@@ -51,6 +51,8 @@ def test_device_agrees_with_cpu(
     dev = solve(device_backend, case, precision=precision, t_save=t_save, rtol=rtol, atol=atol)
     assert cpu.status[0] == Status.SUCCESS
     assert dev.status[0] == Status.SUCCESS
+    assert cpu.y is not None
+    assert dev.y is not None
     gap = np.max(np.abs(dev.y[0].astype(np.float64) - cpu.y[0].astype(np.float64)))
     assert gap <= 2 * bound, f"{device_backend} vs cpu: {gap:.3e} > {2 * bound:.3e}"
     n_cpu = int(cpu.n_accepted[0])

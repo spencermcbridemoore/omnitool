@@ -8,6 +8,12 @@ reserves (ADR 0005), so an unbuilt backend produces no xfails or skips.
 absent, so the same files run on a laptop, in GitHub Actions and on the
 self-hosted 4090 runner.
 
+The ``rodas5p_backend`` fixture is the same over the backends that implement
+``method="rodas5p"`` (``available("rodas5p")``), with the same ``--backend``
+filter, ``gpu`` mark and device skip. While no backend implements a method,
+pytest reports each test that takes its fixture as one skipped item (empty
+parameter set), never as an xfail.
+
 Restrict with ``pytest --backend cpu``.
 """
 
@@ -39,11 +45,13 @@ def cuda_available() -> bool:
         return False
 
 
-def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    if "backend" not in metafunc.fixturenames:
-        return
-    implemented = omnitool.backends.available()
-    wanted = metafunc.config.getoption("--backend") or list(implemented)
+# fixture name -> the method whose implementing backends it runs over
+BACKEND_FIXTURES: dict[str, str] = {"backend": "dopri5", "rodas5p_backend": "rodas5p"}
+
+
+def _backend_params(config: pytest.Config, method: str) -> list:
+    implemented = omnitool.backends.available(method)
+    wanted = config.getoption("--backend") or list(implemented)
     params = []
     for name in implemented:
         if name not in wanted:
@@ -54,7 +62,13 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
             if not cuda_available():
                 marks.append(pytest.mark.skip(reason="no CUDA device or CuPy not installed"))
         params.append(pytest.param(name, id=name, marks=marks))
-    metafunc.parametrize("backend", params)
+    return params
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    for fixture, method in BACKEND_FIXTURES.items():
+        if fixture in metafunc.fixturenames:
+            metafunc.parametrize(fixture, _backend_params(metafunc.config, method))
 
 
 @pytest.fixture(params=("fp32", "fp64"))

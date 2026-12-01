@@ -1,10 +1,18 @@
-"""``cpu`` backend: the NumPy reference, one member at a time (spec §5)."""
+"""``cpu`` backend: the NumPy reference, one member at a time (spec §5).
+
+:func:`solve_batch_cpu` solves one chunk of members (Phase 1 spec §4.3) and
+returns a :class:`omnitool.backends.ChunkResult` whose ``seconds`` is the
+wall time of the member loop.
+"""
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 
-from omnitool.problem import BatchResult, Problem
+from omnitool.backends import ChunkResult
+from omnitool.problem import Problem
 from omnitool.reference import dopri5_numpy as ref
 
 __all__ = ["solve_batch_cpu"]
@@ -23,7 +31,7 @@ def solve_batch_cpu(
     max_steps: int,
     h0: float | None,
     fixed_step: float | None,
-) -> BatchResult:
+) -> ChunkResult:
     n_members = y0.shape[0]
     n_save = t_save.shape[0]
     y = np.empty((n_members, n_save, problem.n_state), dtype=dtype)
@@ -32,6 +40,7 @@ def solve_batch_cpu(
     n_rejected = np.empty(n_members, dtype=np.int32)
     n_fev = np.empty(n_members, dtype=np.int32)
     h_last = np.empty(n_members, dtype=dtype)
+    start = time.perf_counter()
     for m in range(n_members):
         r = ref.integrate(
             problem.rhs_numpy,
@@ -53,4 +62,17 @@ def solve_batch_cpu(
         n_rejected[m] = r.n_rejected
         n_fev[m] = r.n_fev
         h_last[m] = r.h_last
-    return BatchResult(y, status, n_accepted, n_rejected, n_fev, h_last)
+    seconds = time.perf_counter() - start
+    zeros = np.zeros(n_members, dtype=np.int32)
+    return ChunkResult(
+        y=y,
+        obs=None,
+        status=status,
+        n_accepted=n_accepted,
+        n_rejected=n_rejected,
+        n_fev=n_fev,
+        h_last=h_last,
+        n_lu=zeros,
+        n_solve=zeros.copy(),
+        seconds=seconds,
+    )

@@ -7,10 +7,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ["BatchResult", "Problem", "RhsNumpy"]
+__all__ = ["AffineProblem", "BatchResult", "CoeffNumpy", "Problem", "RhsNumpy"]
 
 RhsNumpy = Callable[[np.floating, np.ndarray, np.ndarray], np.ndarray]
 """``rhs_numpy(t, y, p) -> dydt`` with ``y`` and ``p`` one-dimensional arrays."""
+
+CoeffNumpy = Callable[[np.floating, np.ndarray], tuple[np.ndarray, np.ndarray]]
+"""``coeff_numpy(t, p) -> (g, dg)``, each ``(n_coeff,)``, for one member."""
 
 
 @dataclass(frozen=True)
@@ -32,11 +35,63 @@ class Problem:
 
 
 @dataclass(frozen=True)
-class BatchResult:
-    """Host-side results of ``solve_batch``; every field is a NumPy array."""
+class AffineProblem:
+    """An affine-linear system ``y' = A(t, p) y + c(t, p)`` (Phase 1 spec §2, ADR 0009).
 
-    y: np.ndarray
-    """``(n_members, n_save, n_state)``: solution at the save times."""
+    The matrix and the forcing are sums of shared blocks weighted by
+    per-member scalar coefficients::
+
+        A(t, p) = a0 + sum_k g_k(t, p) * b[k]
+        c(t, p) = c0 + sum_k g_k(t, p) * d[k]
+        df/dt   = sum_k dg_k(t, p) * (b[k] y + d[k])
+
+    ``coeff_numpy(t, p) -> (g, dg)`` returns the ``n_coeff = b.shape[0]``
+    coefficients of one member and their exact time derivatives; it computes
+    in the dtype of ``p`` so that an FP32 run stays FP32. ``coeff_cuda`` is
+    the body of
+    ``void coeff(real_t t, const real_t* p, real_t* g, real_t* dg)``, with
+    floating constants written ``REAL(0.5)`` as in :attr:`Problem.rhs_cuda`.
+    ``n_coeff`` may be zero, in which case neither is ever called.
+
+    With ``time_dependent=False`` the coefficients are evaluated once per
+    member at ``t0``, ``dg`` is ignored and ``df/dt = 0``.
+
+    The blocks are float64; ``solve_batch`` casts them to the requested
+    precision without a warning.
+    """
+
+    name: str
+    n_state: int
+    n_params: int
+    a0: np.ndarray
+    """``(n_state, n_state)`` float64."""
+    c0: np.ndarray
+    """``(n_state,)`` float64."""
+    b: np.ndarray
+    """``(n_coeff, n_state, n_state)`` float64."""
+    d: np.ndarray
+    """``(n_coeff, n_state)`` float64."""
+    coeff_numpy: CoeffNumpy
+    coeff_cuda: str
+    time_dependent: bool = True
+
+    @property
+    def n_coeff(self) -> int:
+        """Number of coefficient functions, ``b.shape[0]``."""
+        return int(np.shape(self.b)[0])
+
+
+@dataclass(frozen=True)
+class BatchResult:
+    """Host-side results of ``solve_batch`` (Phase 0 spec §2, Phase 1 spec §2).
+
+    Per-member arrays are in the caller's member order, whatever the launch
+    order (``sort_key``) and the chunking (``chunk_size``).
+    """
+
+    y: np.ndarray | None
+    """``(n_members, n_save, n_state)``: solution at the save times; ``None``
+    with ``save_state=False``."""
     status: np.ndarray
     """``(n_members,)`` int32: :class:`omnitool.status.Status` codes."""
     n_accepted: np.ndarray
@@ -47,3 +102,15 @@ class BatchResult:
     """``(n_members,)`` int32: right-hand-side evaluations."""
     h_last: np.ndarray
     """``(n_members,)`` real: last accepted step size."""
+    n_lu: np.ndarray
+    """``(n_members,)`` int32: LU factorisations (0 for DOPRI5)."""
+    n_solve: np.ndarray
+    """``(n_members,)`` int32: triangular solve pairs (0 for DOPRI5)."""
+    obs: np.ndarray | None
+    """``(n_members, n_save, n_obs)``: ``observables @ y`` at the save times, or ``None``."""
+    obs_grouped: np.ndarray | None
+    """``(n_groups, n_save, n_obs)``: weighted group sums of ``obs``, or ``None``."""
+    lane_utilisation: float
+    """Useful over warp-padded step attempts in launch order (Phase 1 spec §4.3)."""
+    chunk_seconds: np.ndarray
+    """``(n_chunks,)`` float64: wall time of each chunk's launch (Phase 1 spec §4.3)."""

@@ -7,7 +7,8 @@ CuPy owns the device arrays and the stream. Device arrays are member-fastest
 (``[n_state, n_members]``, ``[n_save, n_state, n_members]``); this module
 transposes to and from the API shapes.
 
-Besides :func:`solve_batch_cuda` there are two thin wrappers,
+:func:`solve_batch_cuda` solves one chunk of members and returns a
+:class:`omnitool.backends.ChunkResult`. Besides it there are two thin wrappers,
 :func:`step_cuda` and :func:`dense_cuda`, over the kernel's test entry points
 for one ``step()`` and one ``dense()`` evaluation (spec T3 and T5).
 
@@ -16,13 +17,14 @@ CuPy is imported lazily so the package imports without it.
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import numpy as np
 
 from omnitool import kernels
-from omnitool.backends import nvrtc
-from omnitool.problem import BatchResult, Problem
+from omnitool.backends import ChunkResult, nvrtc
+from omnitool.problem import Problem
 from omnitool.status import Status
 
 __all__ = ["THREADS_PER_BLOCK", "dense_cuda", "solve_batch_cuda", "step_cuda"]
@@ -100,7 +102,13 @@ def solve_batch_cuda(
     max_steps: int,
     h0: float | None,
     fixed_step: float | None,
-) -> BatchResult:
+) -> ChunkResult:
+    """Solve one chunk of members in one launch (Phase 1 spec §4.3).
+
+    ``seconds`` of the result runs from just before the launch, after the
+    uploads and allocations have been synchronised, to just after the stream
+    synchronisation; a zero-member chunk launches nothing.
+    """
     cp = _cupy()
     n_members = y0.shape[0]
     n_save = t_save.shape[0]
@@ -133,6 +141,10 @@ def solve_batch_cuda(
     n_fev_d = cp.zeros(n_members, dtype=np.int32)
     h_last_d = cp.zeros(n_members, dtype=dtype)
 
+    # Uploads and allocations finish before the chunk's timer starts (Phase 1 spec §4.3).
+    stream = cp.cuda.get_current_stream()
+    stream.synchronize()
+    start = time.perf_counter()
     if n_members > 0:
         kernel(
             _grid(n_members),
@@ -158,15 +170,21 @@ def solve_batch_cuda(
                 h_last_d,
             ),
         )
-        cp.cuda.get_current_stream().synchronize()
+        stream.synchronize()
+    seconds = time.perf_counter() - start
 
-    return BatchResult(
+    zeros = np.zeros(n_members, dtype=np.int32)
+    return ChunkResult(
         y=np.ascontiguousarray(cp.asnumpy(out_d).transpose(2, 0, 1)),
+        obs=None,
         status=cp.asnumpy(status_d),
         n_accepted=cp.asnumpy(n_accepted_d),
         n_rejected=cp.asnumpy(n_rejected_d),
         n_fev=cp.asnumpy(n_fev_d),
         h_last=cp.asnumpy(h_last_d),
+        n_lu=zeros,
+        n_solve=zeros.copy(),
+        seconds=seconds,
     )
 
 
