@@ -2,6 +2,7 @@
 
 - Status: accepted (ruling R5 of 2026-11-19)
 - Date: 2026-11-19
+- Amended by: ADR 0014
 
 ## Context
 
@@ -17,7 +18,7 @@ manifest):
 | sorted by detuning | 384 ms | 385 ms |
 
 Sorting gains a factor 3.35 of the 3.44 available. Block size changes
-nothing. At 16,384 members sorting changes nothing either (100 against
+nothing. At 16,384 members sorting changes nothing (100 against
 101 ms): that plateau is the serial step count of the slowest member.
 
 ## Decision
@@ -39,5 +40,4 @@ warp-padded step attempts in launch order.
 - **Trigger for suspend/resume** (bounded launches with state saved to device
   arrays and members compacted between launches): `lane_utilisation < 0.7`
   after sorting on a production workload, or a launch that cannot be kept
-  under the watchdog. Member state is self-contained, so nothing here blocks
-  it.
+  under the watchdog. Member state is self-contained; nothing here blocks it.

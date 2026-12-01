@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Phase 1 spec amended (ADR 0014): `solve_batch` gains `chunk_size`, which
+  splits the launch order into chunks of members launched one after another
+  for both methods, with results bitwise independent of it and each chunk's
+  launch time reported. Whether to build suspend/resume is left for a later
+  decision.
 - `AGENTS.md`: a tableau published only as decimals is transcribed verbatim
   from the source its paper designates and tested to a tolerance (ADR 0007);
   modax joins cubie as a competitor baseline; baselines live under

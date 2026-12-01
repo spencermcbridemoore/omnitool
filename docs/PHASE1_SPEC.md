@@ -1,10 +1,11 @@
 # Phase 1 specification: the linear front door, first cut
 
-- Status: accepted 2026-11-24 (rulings of 2026-11-19 and 2026-11-24)
+- Status: accepted 2026-11-24 (rulings of 2026-11-19 and 2026-11-24);
+  amended 2026-11-30 to add member chunking (ADR 0014)
 - Governing ADRs: 0001–0003 (scope, precision, verification), 0004–0005
   (backend), 0006 (Phase 1 scope), 0007 (Rodas5P), 0008 (LU), 0009
   (`AffineProblem`), 0010 (scheduling), 0011 (baselines), 0012 (outputs),
-  0013 (save-time policy).
+  0013 (save-time policy), 0014 (member chunking).
 - Owner of numerics and tableau transcription: the main session (see
   `AGENTS.md`); the coder agent implements modules from this document and
   never changes it.
@@ -22,7 +23,8 @@ Phase 1 adds the first implicit path: affine-linear systems
 blocks weighted by per-member scalar coefficients, integrated with the
 L-stable Rosenbrock–Wanner method **Rodas5P** using the exact Jacobian, a
 **dense LU with partial pivoting per member**, **static cost-sorted
-scheduling**, **on-chip linear observables**, and the Phase 0 machinery
+scheduling**, **member chunking**, **on-chip linear observables**, and the
+Phase 0 machinery
 (per-member controller, save times, FP32 and FP64, status codes). It adds
 the **RydIQule adapter** as an optional extra and opens with the **cubie and
 modax baselines**. Nothing physics-specific appears in the core.
@@ -30,8 +32,9 @@ modax baselines**. Nothing physics-specific appears in the core.
 Out of scope for the first cut (ADR 0006): Radau, sparse or structured LU,
 block-per-member layout, more than 35 states on `cuda`, tabulated
 coefficient functions, an on-chip steady-state solve for `y0`, suspend and
-resume, mixed precision, per-member tolerances, events, RNG, sensitivities,
-and running DOPRI5 on an `AffineProblem`.
+resume (ADR 0014 leaves that decision for later), mixed precision,
+per-member tolerances, events, RNG, sensitivities, and running DOPRI5 on an
+`AffineProblem`.
 
 ## 2. Public API additions
 
@@ -73,6 +76,7 @@ result = omnitool.solve_batch(
     method=None,        # None -> "dopri5" for Problem, "rodas5p" for AffineProblem
     save_mode=None,     # None -> "dense" for dopri5, "clip" for rodas5p (§3.6)
     sort_key=None,      # (n_members,) real, or None (§4.3)
+    chunk_size=None,    # members per launch, a multiple of 32, or None (§4.3)
     observables=None,   # (n_obs, n_state) real, or None (§4.4)
     save_state=True,    # False needs observables; then result.y is None
     groups=None,        # (n_members,) int in [0, n_groups), needs observables
@@ -95,6 +99,7 @@ every given `t` and member; it raises `ValueError` naming the coefficient
 | `obs`              | `(n_members, n_save, n_obs)`    | `observables @ y`, or `None`          |
 | `obs_grouped`      | `(n_groups, n_save, n_obs)`     | weighted group sums, or `None`        |
 | `lane_utilisation` | float                           | §4.3                                  |
+| `chunk_seconds`    | `(n_chunks,)` float64           | wall time of each chunk's launch, §4.3 |
 
 For Rodas5P `n_fev` counts evaluations of `A(t) Y + c(t)`.
 
@@ -103,6 +108,7 @@ Rules, in addition to Phase 0's: `method="rodas5p"` with a `Problem`, or
 with `"dopri5"` raises `ValueError`; shapes of `a0, c0, b, d` that disagree
 with `n_state` raise; `n_state > 35` with `backend="cuda"` raises
 `ValueError` naming ADR 0008; `sort_key` containing NaN raises;
+`chunk_size` that is not a positive multiple of 32 raises;
 `save_state=False` without `observables` raises; `weights` without
 `groups`, or `groups` without `observables`, raises; with
 `time_dependent=False`, `coeff_numpy` is evaluated at `t0` and `t_end` for
@@ -307,6 +313,19 @@ order to a multiple of 32 with zeros, split it into consecutive groups of
 32 (the warps), and return `sum(s) / sum_over_warps(32 * max(s in warp))`.
 It is defined on every backend, so it is tested in CPU CI.
 
+With `chunk_size` (ADR 0014) the launch order is split into consecutive
+chunks of `chunk_size` members, the last possibly shorter. For each chunk
+in turn the inputs are uploaded, the kernel is launched, the stream is
+synchronised and the per-member outputs are downloaded, before the next
+chunk starts. `chunk_seconds[j]` is the wall time of chunk `j` from just
+before its launch to just after the synchronisation (on `cpu`, the time of
+the chunk's loop). Without `chunk_size` there is one chunk. Because
+`chunk_size` is a multiple of 32, the warps are the same consecutive groups
+of 32 as in a single launch, so every per-member result and
+`lane_utilisation` are independent of it. Chunking applies to both methods.
+It cannot make a launch shorter than the serial time of the chunk's slowest
+member.
+
 ### 4.4 Outputs
 
 With `observables = W`, the kernel writes `W y` at each save time into
@@ -315,6 +334,10 @@ With `observables = W`, the kernel writes `W y` at each save time into
 thread per output element `(group, save, obs)`; it walks the members of its
 group in increasing caller index and accumulates `weights[m] * obs[m]`
 sequentially. A member whose status is not `SUCCESS` contributes its NaN.
+With chunking, `out_d` holds one chunk at a time. When `groups` is given,
+`obs_d` holds the whole batch and stays on the device until the group-sum
+kernel has run once, after the last chunk; otherwise it too holds one
+chunk.
 
 ## 5. Backends
 
@@ -527,6 +550,14 @@ that launch order give exactly 1; the same counts interleaved give exactly
 perturbation: `lane_utilisation <= 0.55` without a key and `>= 0.99` with
 `sort_key = shift` (expected 0.447 and 1 from the measured attempts 113,
 404, 271, 72, 43).
+(e) Chunking. The D batch of (a) with `sort_key = shift` and the
+observables, groups and weights of T22, solved with `chunk_size` `None`,
+32, 64 and 128: every per-member output, `obs_grouped` and
+`lane_utilisation` are bitwise equal across the four runs;
+`len(chunk_seconds)` is 1, 2, 1 and 1, and every entry is finite and
+positive. `chunk_size = 48` and `chunk_size = 0` raise `ValueError`. Phase
+0's L batch of T6 with `method="dopri5"` and `chunk_size = 32` is bitwise
+equal to the same batch without chunking.
 
 **T17 — Step, evaluation and factorisation counts** (FP64 `(1e-7, 1e-9)`;
 FP32 `(1e-4, 1e-6)`). Attempts are `n_accepted + n_rejected`:
@@ -668,7 +699,13 @@ every timer stops, compile time separate, and a manifest that also records
 the method, save mode, whether a sort key was used, `lane_utilisation` and
 the totals of `n_lu` and `n_solve`. The CPU baselines are the `cpu` backend
 (capped, as in Phase 0) and SciPy Radau with the analytic Jacobian over the
-same members at matched achieved accuracy.
+same members at matched achieved accuracy. Every launch on the workstation
+stays under the display watchdog: the script chooses `chunk_size` by
+doubling from 1024 while twice the last measured chunk time is below
+0.75 s (the margin the LU spike used), records `chunk_size`, the number of
+chunks and the longest and total chunk time in the manifest, and reports
+kernel time as the sum over chunks. A configuration whose 1024-member chunk
+already exceeds the margin is recorded as not run on this GPU.
 
 **`benchmarks/bench_rydiqule_doppler.py`** runs the 561-class problem and
 its replication over a scan axis through the adapter, and reports omnitool
@@ -683,7 +720,8 @@ none leaves the repository before the Newton H100 runs exist.
 1. RydIQule extraction with AD1 and AD2.
 2. cubie baseline, then the modax time-box; manifests on the 4090.
 3. Tableau transcription and T10 (main session).
-4. `AffineProblem`, the API, `check_coefficients`, the NumPy reference and
+4. `AffineProblem`, the API (with `sort_key` and `chunk_size`),
+   `check_coefficients`, the NumPy reference and
    the test problems; T11–T18 and T21–T23 on `cpu`.
 5. The LU spike of ADR 0008 on the 4090.
 6. `rodas5p.cu` and the `cuda` path; T10–T23 on `cuda`.

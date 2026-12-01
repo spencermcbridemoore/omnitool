@@ -19,3 +19,4 @@ superseded record keeps its file and gains a "Superseded by" line.
 | [0011](0011-baselines-live-in-benchmarks.md) | Competitor baselines live under `benchmarks/`, not in the package |
 | [0012](0012-observables-and-group-sums.md) | On-chip observables and deterministic group sums |
 | [0013](0013-save-time-policy-for-rodas5p.md) | Save-time policy for Rodas5P |
+| [0014](0014-member-chunking.md) | Member chunking; suspend/resume is decided later |

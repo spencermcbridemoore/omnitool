@@ -3,6 +3,7 @@
 - Status: accepted (rulings R2, R7, R9 of 2026-11-19)
 - Date: 2026-11-19
 - Amends: ADR 0001 (wording of front door 1)
+- Amended by: ADR 0014
 
 ## Context
 
