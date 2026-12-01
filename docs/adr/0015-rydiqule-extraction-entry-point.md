@@ -1,7 +1,7 @@
 # ADR 0015: The RydIQule extraction calls `generate_eom`; the `solver=` hook is the test oracle
 
-- Status: proposed (spec §9 item 1 leaves the choice to the adapter session;
-  the spec owner rules)
+- Status: accepted (ruling of 2026-12-01), as proposed by the adapter session
+  under spec §9 item 1
 - Date: 2026-12-01
 
 ## Context
