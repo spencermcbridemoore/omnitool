@@ -75,6 +75,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Phase 1 spec corrected and clarified after the first implementation
+  (spec §13): a few quoted measurements fixed with no threshold changed;
+  the details the implementation had to assume are written down for the
+  kernel; T16(a), T17 and T19 are adjusted; and a new test T24 pins the
+  step controller as a function. The code does not yet implement the
+  changed tests.
 - `BatchResult.y` is typed `np.ndarray | None` (it is `None` with
   `save_state=False`), and the backend registry is keyed by method:
   `omnitool.backends.available(method)` and `get(name, method)`. The `cuda`

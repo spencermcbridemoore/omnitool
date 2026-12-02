@@ -1,11 +1,13 @@
 # Phase 1 specification: the linear front door, first cut
 
 - Status: accepted 2026-11-24 (rulings of 2026-11-19 and 2026-11-24);
-  amended 2026-11-30 to add member chunking (ADR 0014)
+  amended 2026-11-30 to add member chunking (ADR 0014); corrected and
+  clarified 2026-12-02 after the first implementation (§13)
 - Governing ADRs: 0001–0003 (scope, precision, verification), 0004–0005
   (backend), 0006 (Phase 1 scope), 0007 (Rodas5P), 0008 (LU), 0009
   (`AffineProblem`), 0010 (scheduling), 0011 (baselines), 0012 (outputs),
-  0013 (save-time policy), 0014 (member chunking).
+  0013 (save-time policy), 0014 (member chunking), 0015 (RydIQule
+  extraction entry point).
 - Owner of numerics and tableau transcription: the main session (see
   `AGENTS.md`); the coder agent implements modules from this document and
   never changes it.
@@ -115,6 +117,19 @@ with `n_state` raise; `n_state > 35` with `backend="cuda"` raises
 the first 16 members and a difference in `g` raises. The shared blocks are
 cast to the requested precision without a warning.
 
+Details settled by the first implementation: argument validation comes
+before the lookup of the backend and method, so a `ValueError` is raised
+even where the method is not built on that backend; `observables`,
+`save_state=False`, `groups` and `weights` with `method="dopri5"` raise
+`NotImplementedError` in Phase 1; `n_groups = max(groups) + 1`, a group
+without members gives a row of zeros, and `groups` without `weights` means
+unit weights; `observables` and `weights` are cast like `y0` and `params`,
+with the same warning on a lossy cast; the `time_dependent=False`
+comparison is made in float64, with NaN equal to itself so that a NaN
+parameter reaches the solver; `check_coefficients` also raises when the
+comparison is not finite; `lane_utilisation` is 1 when no step attempt was
+made; `BatchResult.y` is `None` only with `save_state=False`.
+
 ## 3. Numerics
 
 ### 3.1 Tableau
@@ -169,19 +184,32 @@ The predictive controller of Gustafsson (Hairer & Wanner II, §IV.8), with
 `q = 5` (embedded order plus one), `safe = 0.9`, and step-ratio limits 1/6
 and 5:
 
-- `fac = clamp(err^(1/q) / safe, 1/6, 5)`.
-- On an accepted step that has an accepted predecessor:
+- `accept = (err <= 1)` and `fac = clamp(err^(1/q) / safe, 1/6, 5)`.
+- On an accepted step, if an earlier step of this member was accepted
+  (`h_acc` and `err_acc` are those of the most recent one):
   `fac_gus = clamp((h_acc / h) * (err^2 / err_acc)^(1/q) / safe, 1/6, 5)`
   and `fac = max(fac, fac_gus)`.
-- `h_new = h / fac`. After an accepted step `h_acc = h` and
-  `err_acc = max(err, 1e-2)`.
-- The first accepted step after a rejection may not grow:
-  `h_new = min(h_new, h)`.
+- `h_new = h / fac`. A rejection uses the first bullet alone and changes no
+  state.
+- After an accepted step: if the previous attempt was a rejection, the step
+  may not grow, `h_new = min(h_new, h)`; otherwise, if the step was adjusted
+  to a save time (§3.6), `h_new = max(h_new, h_before)`. Then `h_acc = h`,
+  the step actually taken, and `err_acc = max(err, 1e-2)`.
 - With `fixed_step` the controller is bypassed and every step is accepted;
-  the norm is still computed.
+  the norm is still computed, and a non-finite norm still ends the member
+  with `NON_FINITE`.
+
+The controller is one function, `controller(err, h, h_acc, err_acc,
+after_reject, h_before) -> (accept, h_new)` with the state update above,
+on the device and in the reference alike, and it has a test entry point
+(T24).
 
 `max_steps` counts accepted plus rejected attempts. A member stops with
-`STEP_TOO_SMALL` when `|h| < 16 * eps * max(|t|, 1)`.
+`STEP_TOO_SMALL` when `|h| < 16 * eps * max(|t|, 1)`; the floor is tested on
+the controller's step, before any adjustment to a save time or to `t_end`.
+The attempt in which a member fails is counted in `n_rejected`; `n_lu`,
+`n_solve` and `n_fev` of a member that does not finish `SUCCESS` are not
+specified.
 
 ### 3.5 Initial step
 
@@ -191,7 +219,7 @@ Then `h = max(h, 100 * 16 * eps * max(|t0|, 1))`. The last rule exists
 because a member that starts exactly at rest gets `h = 1e-6` from `hinit`,
 which is below the FP32 step floor. (Measured: problem L with `Omega = 0`
 finishes `SUCCESS` at both precisions with first step 1e-6 at FP64 and
-1.9e-4 at FP32.)
+1.9e-4 at FP32.) A given `h0` is used as it is, with no floor.
 
 ### 3.6 Save times (ADR 0013)
 
@@ -201,8 +229,11 @@ Two modes.
 time. If `t + 1.01 h >= t_s`, the step is adjusted to land exactly on
 `t_s` and `y_{n+1}` is written there. If an adjusted step is accepted and
 did not follow a rejection, the next step is `max(h_new, h_before)` where
-`h_before` is the step the controller had proposed. Every saved value is a
-step endpoint. A member takes at least `n_save - 1` steps.
+`h_before` is the step the controller had proposed. A step counts as
+adjusted whenever the condition holds, also when it already ends on `t_s`.
+With `fixed_step`, steps are adjusted in the same way and the step after an
+adjusted one is `fixed_step` again. Every saved value is a step endpoint. A
+member takes at least `n_save - 1` steps.
 
 **`"dense"`.** Steps are clipped only to `t_end`, by Phase 0's rule
 (`t + 1.01 h >= t_end`). After each accepted step, for every save time in
@@ -213,7 +244,9 @@ K_m = sum_i H[m,i] U_i,   m = 1, 2, 3
 y(θ) = (1 - θ) y_n + θ (y_{n+1} + (1 - θ) (K_1 + θ (K_2 + θ K_3)))
 ```
 
-A save time equal to `t_n+1` is written as `y_{n+1}` itself.
+A save time equal to `t_n+1` is written as `y_{n+1}` itself. The formula
+gives `y_n` at `θ = 0` and `y_{n+1}` at `θ = 1` exactly; an implementation
+may branch on those two values.
 
 In `"dense"` mode the interpolant is not error-controlled. Its error is
 about `2e-4 h^5 |y^(5)|` in every regime, while on a stiff member that sits
@@ -222,7 +255,7 @@ magnitude smaller, so the controller chooses steps the interpolant cannot
 follow. Measured on problem PR with `lambda = 1e5` at
 `(rtol, atol) = (1e-7, 1e-9)`: 9 steps, error 3.2e-9 at `t_end` and 4.0e-5
 at the interpolated save times, 400 times the T14 unit `rtol * ymax + atol`.
-`"clip"` gives 0.01 units on the same problem in 44 steps. `"dense"` is
+`"clip"` gives 8e-5 units on the same problem in 44 steps. `"dense"` is
 therefore opt-in, for callers whose stiff members move little between save
 times.
 
@@ -286,8 +319,9 @@ As Phase 0: `real_t` is a template parameter, all constants are rendered in
   Compile-time parameters: `real_t`, `N_STATE`, `N_PARAMS`, `N_COEFF`,
   `N_OBS`, `TIME_DEPENDENT`, the tables of §4.2 and the `coeff` body.
 - Test entry points, as Phase 0 had for `step()` and `dense()`: one step,
-  one dense evaluation, one factor-and-solve of a given matrix and
-  right-hand side per member, and one assembly of `A(t, p)` and `c(t, p)`.
+  one dense evaluation, one controller evaluation, one factor-and-solve of
+  a given matrix and right-hand side per member, and one assembly of
+  `A(t, p)` and `c(t, p)`.
 
 ### 4.2 Assembly
 
@@ -418,7 +452,9 @@ Members: shifts `s in {0, 0.1, 0.4, 1, 2}` with
 `params = (-2000 s, 3250 s, 0, 3, 15, 5, 0.3)`, `T = 4`. `y0` is the steady
 state with the last coupling off: `y0 = -A^{-1} c` at `p_5 = 0`, solved in
 float64 on the host. Reference: SciPy Radau with the analytic Jacobian at
-`rtol = 1e-13, atol = 1e-16`; it agrees with DOP853 at
+`rtol = 1e-13, atol = 1e-16`, restarted at every save time so that each
+reference value is a step endpoint and not SciPy's interpolant; it agrees
+with DOP853 at
 `rtol = 1e-13, atol = 1e-17` to 7.6e-15 on every member (a test asserts
 `<= 1e-13`). The members' largest state magnitudes are 1.6e-1, 7.4e-3,
 1.9e-3, 7.5e-4, 3.7e-4 and their largest swings 1.6e-1, 1.4e-5, 1.8e-7,
@@ -431,7 +467,8 @@ explicit method needs 113 to 16,368 steps on them (SciPy RK45 at
 diagonal and in the last column and `-1` below the diagonal; `R15` and
 `R35`, standard normal matrices from `default_rng(7)` drawn in that order;
 and `M = I / (h γ) - A` of problem D for `s in {0.4, 2}`, `h in {0.05, 4}`.
-Right-hand sides are `M x` for a standard normal `x` from `default_rng(3)`.
+Right-hand sides are `M x` for a standard normal `x` from a fresh
+`default_rng(3)` for each matrix. The D matrices use `A` at `t = 0`.
 
 ## 8. Acceptance tests (concrete assertions)
 
@@ -468,7 +505,10 @@ conditions 1–8 with right-hand sides scaled by `θ^n` to `<= 1e-12` at
 reproduces every coefficient to within 1 ulp of `real_t`.
 
 **T11 — Convergence slope (fixed step, FP64)** on S1 with
-`fixed_step = T/N`, `N in {80, 160, 320, 640, 1280}`: least-squares slope of
+`fixed_step = T/N`, `N in {80, 160, 320, 640, 1280}`, and
+`t_save = (0, T)` here and in T13(a) so that no step is adjusted to a save
+time (with §7's grids the adjusted steps lower the slopes to 4.75 on S1 and
+2.10 on PR): least-squares slope of
 `log(err)` against `log(h)`, `err = max|y(T) − y_ref(T)|`. Assert
 `4.5 <= slope <= 5.5` (measured 4.84) and `err(N = 1280) < 1e-10` (measured
 1.4e-11). A step that omits the `h d_i f_t` term measures 2.20 and fails.
@@ -493,6 +533,7 @@ with `Delta = 2`, `h in {1, 0.5, 0.25}`: `est_fp32` is within 10 % of
 
 **T13 — Stiff accuracy and L-stability** on PR.
 (a) Stiff order, FP64, on the manifold, `lambda = 1e5`, `fixed_step = 2/N`,
+`t_save = (0, 2)`,
 `N in {8, 16, 32, 64, 128}`, `err = |y(2) − sin 2|`: every consecutive
 ratio satisfies `log2 >= 2.5` (measured 3.02–3.04), `err(N = 8) < 1e-8` and
 `err(N = 128) < 1e-12` (measured 9.8e-10, 2.2e-13).
@@ -509,10 +550,10 @@ ratio satisfies `log2 >= 2.5` (measured 3.02–3.04), `err(N = 8) < 1e-8` and
 
 | problems       | precision | `(rtol, atol)` pairs                | `K` | measured, in units |
 |----------------|-----------|-------------------------------------|----:|--------------------|
-| L, S1, Q, PR   | FP64      | `(1e-7, 1e-9)`, `(1e-10, 1e-12)`    |  10 | at most 0.60       |
+| L, S1, Q, PR   | FP64      | `(1e-7, 1e-9)`, `(1e-10, 1e-12)`    |  10 | at most 0.61       |
 | L, S1, Q, PR   | FP32      | `(1e-4, 1e-6)`, `(2e-5, 1e-7)`      |  10 | at most 0.61       |
 | D              | FP64      | `(1e-7, 1e-9)`, `(1e-10, 1e-14)`    | 200 | at most 57.6, 61.2 |
-| D              | FP32      | `(1e-4, 1e-6)`, `(2e-5, 1e-7)`      | 200 | at most 9.0        |
+| D              | FP32      | `(1e-4, 1e-6)`, `(2e-5, 1e-7)`      | 200 | at most 9.1        |
 
 PR runs on the manifold for all three `lambda` and off it for
 `lambda = 1e5`. D's constant is larger for the reason given in §3.7; at
@@ -520,12 +561,14 @@ PR runs on the manifold for all three `lambda` and off it for
 swing, so the assertion is not vacuous. D at `(1e-10, 1e-12)` is not
 asserted (measured 288 units on `s = 2`).
 *`"dense"` mode:* the same table holds for L, S1, Q, D and for PR with
-`lambda in {1, 1e2}` (measured at most 0.70, and 61.2 on D). For PR with
+`lambda in {1, 1e2}` (measured at most 0.73; on D at most 61.2 at FP64 and
+9.6 at FP32). For PR with
 `lambda = 1e5` only the value at `t_end` is asserted, `<= 10 * unit`
 (measured at most 0.08); the interpolated save times are not (measured up
 to 417 units, §3.6).
 
-**T15 — Dense-output accuracy** (`"dense"` mode): on L with `Delta = 2` and
+**T15 — Dense-output accuracy** (`"dense"` mode; the ratios at FP64, the two
+endpoint identities at both precisions): on L with `Delta = 2` and
 on S1, one fixed step from `y0` of size `h in {0.4, 0.2, 0.1, 0.05}`;
 `e(h)` is the largest error of the interpolant over
 `θ in {0.25, 0.5, 0.75}`. Assert `e(h)/e(h/2) >= 2^4.5` for every
@@ -534,8 +577,9 @@ consecutive pair (measured 31–32 on L, 46–78 on S1), and that
 
 **T16 — Batch-order and scheduling invariance.**
 (a) Two batches of 64 members: L with the four `Delta` values cycled, and D
-with the five shifts cycled; member `i` has its last parameter (`Delta`,
-respectively the modulation depth `p_6`) multiplied by `1 + 1e-3 i`. Solve;
+with the five shifts cycled; member `i` of the L batch has `Omega`
+multiplied by `1 + 1e-3 i`, and member `i` of the D batch has the
+modulation depth `p_6` multiplied by it, so no two members are alike. Solve;
 solve again with the members permuted by a fixed random permutation (seed
 0); un-permute. Assert `y`, `obs`, `status` and all counters are bitwise
 equal on every backend and precision, and that `n_accepted` is not constant
@@ -552,7 +596,7 @@ perturbation: `lane_utilisation <= 0.55` without a key and `>= 0.99` with
 404, 271, 72, 43).
 (e) Chunking. The D batch of (a) with `sort_key = shift` and the
 observables, groups and weights of T22, solved with `chunk_size` `None`,
-32, 64 and 128: every per-member output, `obs_grouped` and
+32, 64 and 128, at both precisions: every per-member output, `obs_grouped` and
 `lane_utilisation` are bitwise equal across the four runs;
 `len(chunk_seconds)` is 1, 2, 1 and 1, and every entry is finite and
 positive. `chunk_size = 48` and `chunk_size = 0` raise `ValueError`. Phase
@@ -567,8 +611,8 @@ FP32 `(1e-4, 1e-6)`). Attempts are `n_accepted + n_rejected`:
 | L Delta=0            | `[50, 100]`      |       56 | `[50, 100]`      |       53 |
 | L Delta=2            | `[60, 180]`      |      100 | `[50, 100]`      |       53 |
 | L Delta=20           | `[420, 1260]`    |      701 | `[150, 460]`     |      256 |
-| L Delta=200          | `[2800, 8300]`   |     4627 | `[760, 2300]`    |     1273 |
-| S1                   | `[190, 560]`     |      310 | `[70, 210]`      |      117 |
+| L Delta=200          | `[2800, 8300]`   |     4627 | `[760, 2300]`    | 1271–1273 |
+| S1                   | `[190, 560]`     |      310 | `[70, 210]`      |  116–117 |
 | Q                    | `[56, 170]`      |       93 | `[50, 100]`      |       56 |
 | PR on, each `lambda` | `[40, 80]`       |       44 | `[40, 80]`       |    44–45 |
 | PR 1e5 off           | `[55, 170]`      |       92 | `[40, 110]`      |       60 |
@@ -585,6 +629,13 @@ Assert for every member `n_lu == attempts`, `n_solve == 8 * attempts`,
 the save grid sets no floor: L `Delta = 0` in `[21, 63]`, S1 in
 `[170, 520]`, D `s = 2` in `[4, 15]` (measured 35, 288, 6). The last row is
 the point of the phase: SciPy RK45 needs 16,368 steps on that member.
+The FP32 counts depend on the order of floating-point operations: two host
+implementations of this spec differ by up to 4 attempts. The FP64 counts
+do not: independently written host implementations agree on every one. So on
+`cpu` at FP64 the attempts of every row, the `"dense"` rows included, are
+also asserted to lie within `max(2, 1 %)` of the measured value. (Of seven
+wrong controllers tried, five move at least one row beyond that; T24
+catches all seven. The margin was calibrated on one platform.)
 
 **T18 — Status codes.** L `Delta = 200` with `max_steps = 100` returns
 `MAX_STEPS` with `n_accepted + n_rejected == 100` and NaN from the first
@@ -601,7 +652,10 @@ reference imports only `numpy` and the tableau module; a test asserts that
 `reference/rodas5p_numpy.py` contains no import of `omnitool.backends`,
 `scipy` or `omnitool.reference.dopri5_numpy`. For every run of T14, each
 device backend agrees with `cpu` to `max|Δy| <= 2 * K * unit` and
-`|attempts − attempts_cpu| <= max(3, 0.05 * attempts_cpu)`. Bitwise
+`|attempts − attempts_cpu| <= max(3, 0.05 * attempts_cpu)`. For PR with
+`lambda = 1e5` in `"dense"` mode only the value at `t_end` is compared, as
+in T14: at the interpolated save times two host implementations of this
+spec differ by up to 9.1 units at FP32. Bitwise
 equality across backends is not asserted. (These two bounds carry over
 Phase 0's form with a wider count allowance for the different LU; they
 could not be calibrated without a device and are confirmed or reported on
@@ -622,24 +676,51 @@ difference is 0.3 % of the threshold). With S1's `dg` replaced by
 With `time_dependent=False` set on S1, `solve_batch` raises `ValueError`
 on every backend, because `g` differs between `t0` and `t_end`.
 
-**T22 — Observables and group sums.** With a random `W` of shape
-`(2, n_state)` (seed 0) on the D batch of T16(a):
+**T22 — Observables and group sums.** With
+`W = default_rng(0).standard_normal((2, n_state))` on the D batch of T16(a):
 `|obs − y W^T| <= n_state * eps * (|y| |W|^T)` elementwise; `obs` with
 `save_state=False` is bitwise equal to `obs` with `save_state=True`, and
-`result.y is None`. With `groups = i mod 4` and `weights` uniform on
-`[0, 1)` (seed 1): `obs_grouped` is bitwise independent of `sort_key`; it
+`result.y is None`. With `groups = i mod 4` and
+`weights = default_rng(1).random(64)`: `obs_grouped` is bitwise independent
+of `sort_key`; it
 equals a sequential host sum in caller order to
 `<= n_g * eps * sum|w obs|` per element, `n_g` the group size; and after a
 permutation of the caller's members (groups and weights permuted with them)
 it changes by at most the same bound (measured 0.006 of it for 561-member
-sums).
+sums, and 0.10–0.14 for the 16-member groups of this batch).
 
 **T23 — Assembly** (both precisions, through the test entry point). For
 problem D at the five shifts and `t in {0, 1.3, 4}`: the assembled matrix
 equals the float64 `a0 + sum g_k b[k]` elementwise to
 `(n_coeff + 2) * eps * (|a0| + sum |g_k| |b[k]|)`, and likewise the
 forcing (measured: exact at FP64, 0.33 `eps32` of the largest entry at
-FP32). The rendered pattern has 65 entries.
+FP32). The rendered pattern has 65 entries. On `cpu` the entry point
+covers both the host tables and the reference's own assembly.
+
+**T24 — The controller as a function** (both precisions, through the
+controller entry point; added 2026-12-02 because several wrong controllers
+pass T11–T18). With `h = 0.1`, evaluate the controller of §3.4 on each row
+and assert `accept` and `h_new / h`, the latter to a relative `1e-10` at
+FP64 and `1e-5` at FP32 (measured FP32 deviation: 0.5 `eps32`). "none"
+means no earlier accepted step.
+
+| case | `err` | `h_acc` | `err_acc` | after a rejection | `h_before` | accept | `h_new / h`    |
+|------|------:|--------:|----------:|-------------------|-----------:|--------|----------------|
+| a    | 0.5   | none    | none      | no                | none       | yes    | 1.0338285195   |
+| b    | 0     | none    | none      | no                | none       | yes    | 6              |
+| c    | 1e-10 | none    | none      | no                | none       | yes    | 6              |
+| d    | 4     | 0.1     | 0.5       | no                | none       | no     | 0.68207245493  |
+| e    | 1e6   | 0.1     | 0.5       | no                | none       | no     | 0.2            |
+| f    | 0.5   | 0.2     | 0.5       | no                | none       | yes    | 0.516914259749 |
+| g    | 0.5   | 0.1     | 1.0       | no                | none       | yes    | 1.0338285195   |
+| h    | 1e-3  | 0.1     | 0.5       | yes               | none       | yes    | 1              |
+| i    | 1e-10 | none    | none      | no                | 1.0        | yes    | 10             |
+| j    | 1e-10 | none    | none      | no                | 0.3        | yes    | 6              |
+| k    | 1e-10 | none    | none      | yes               | 1.0        | yes    | 1              |
+
+After an accepted row the state reads `h_acc = 0.1` and
+`err_acc = max(err, 1e-2)`: 0.5 in rows a, f and g, 0.01 in the others.
+After rows d and e the state is unchanged.
 
 ## 9. RydIQule adapter (optional extra)
 
@@ -652,10 +733,9 @@ Contract:
 1. **Extraction.** From a RydIQule `Sensor`, build the shared blocks by
    unit perturbations of every scanned parameter, the Doppler shift per
    class, and every time-dependent coupling. The physics comes from
-   RydIQule; none is reimplemented. Which RydIQule entry point is used
-   (`solve_time`'s `solver=` hook, as in `stiffness_check.py`, or
-   `generate_eom`) is decided in the adapter session from the pinned
-   source and recorded in an ADR.
+   RydIQule; none is reimplemented. The extraction calls the functions
+   RydIQule's own solvers call (`generate_eom` and its companions);
+   `solve_time`'s `solver=` hook is the oracle of AD1 (ADR 0015).
 2. **Members.** One member per scan point and Doppler class. The default
    `sort_key` is the magnitude of the member's Doppler shift.
 3. **Time dependence.** For each coupling with a `time_dependence`
@@ -670,9 +750,11 @@ Adapter tests run in their own CI job with the extra installed:
 
 - **AD1.** On the four-level ladder of `stiffness_check.py`, the blocks
   reproduce RydIQule's equations of motion at 50 random parameter points to
-  `<= 1e-13` relative (the research phase measured about 1e-16).
+  `<= 1e-13` relative (the research phase measured about 1e-16, the
+  adapter session 2.0e-16).
 - **AD2.** `−A^{-1} c` from the blocks equals RydIQule's steady state to
-  `<= 1e-10` at FP64 (ADR 0002's rule; the research phase measured 1e-15).
+  `<= 1e-10` at FP64 (ADR 0002's rule; the research phase measured 1e-15,
+  the adapter session at most 5.0e-17).
 - **AD3.** Time domain without Doppler against RydIQule's own solve at its
   tightest usable tolerance, bounded as T14.
 - **AD4.** The 561-class Doppler-summed signal against the Radau reference
@@ -712,7 +794,7 @@ its replication over a scan axis through the adapter, and reports omnitool
 against the baselines at matched achieved accuracy from the tolerance
 sweeps. The Radau gate of ADR 0006 is re-evaluated on this run.
 
-No number from either script is quoted until T10–T23 pass on `cuda`, and
+No number from either script is quoted until T10–T24 pass on `cuda`, and
 none leaves the repository before the Newton H100 runs exist.
 
 ## 11. Order of work
@@ -722,9 +804,9 @@ none leaves the repository before the Newton H100 runs exist.
 3. Tableau transcription and T10 (main session).
 4. `AffineProblem`, the API (with `sort_key` and `chunk_size`),
    `check_coefficients`, the NumPy reference and
-   the test problems; T11–T18 and T21–T23 on `cpu`.
+   the test problems; T11–T18 and T21–T24 on `cpu`.
 5. The LU spike of ADR 0008 on the 4090.
-6. `rodas5p.cu` and the `cuda` path; T10–T23 on `cuda`.
+6. `rodas5p.cu` and the `cuda` path; T10–T24 on `cuda`.
 7. Group sums on the device.
 8. `bench_rodas5p.py` and its manifests.
 9. The rest of the adapter (AD3, AD4), `bench_rydiqule_doppler.py`, the
@@ -734,7 +816,7 @@ Steps 1–2 and 3–5 are independent of each other.
 
 ## 12. Definition of done
 
-The first cut of Phase 1 is complete when: T10–T23 pass on `cpu` in GitHub
+The first cut of Phase 1 is complete when: T10–T24 pass on `cpu` in GitHub
 Actions
 and on `cuda` on the 4090, with the Phase 0 tests T1–T9 still passing; the
 LU spike result is recorded in ADR 0008; AD1–AD4 pass in the adapter job
@@ -745,3 +827,25 @@ on the 4090; the Radau gate of ADR 0006 has been evaluated on the RydIQule
 run and its outcome recorded; the two upstream issues exist as drafts; and
 `CHANGELOG.md` lists the phase under `Unreleased`. Publishing any number
 additionally needs the Newton H100 manifests.
+
+## 13. Corrections of 2026-12-02
+
+The first implementation (steps 1, 3, 4 and 5) reproduced this document's
+measured values with these exceptions, now corrected in place: the
+`"clip"` figure for PR in §3.6 (8e-5 units, not 0.01); three measured
+values of T14 in the second digit; and two FP32 attempt counts of T17. No
+threshold changed.
+
+Clarified, because the implementation had to assume them and the kernel
+must make the same choices: the details at the end of §2; the controller
+as a function with its state, the order of the step-floor test and the
+counters of a failed member (§3.4); `h0` (§3.5); when a step counts as
+adjusted, and the end points of the interpolant (§3.6); the D reference
+and the LU right-hand sides (§7); the save grid of T11 and T13(a); the
+precisions of T15 and T16(e); the random draws of T22.
+
+Changed tests, which the code has yet to follow: T16(a) now perturbs
+`Omega` in the L batch (its `Delta = 0` members were identical); T17 gains
+the FP64 `cpu` margin; T19 compares PR with `lambda = 1e5` in `"dense"`
+mode at `t_end` only; T24 is new and needs the reference to expose its
+controller.

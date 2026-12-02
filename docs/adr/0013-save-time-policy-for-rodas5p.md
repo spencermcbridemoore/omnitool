@@ -17,7 +17,7 @@ quartic continuous extension still has an interpolation error of about
 `lambda = 1e5` at `(rtol, atol) = (1e-7, 1e-9)`: 9 steps; error 3.2e-9 at
 `t_end`; 4.0e-5 at the interpolated save times, 400 times
 `rtol * ymax + atol`, with status `SUCCESS`. Clipping steps to the save
-times gives 0.01 of that unit in 44 steps.
+times gives 8e-5 of that unit in 44 steps.
 
 ## Decision
 
