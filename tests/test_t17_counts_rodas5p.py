@@ -6,6 +6,12 @@ default ``"clip"`` mode; the counter identities ``n_lu == attempts``,
 ``n_solve == 8 * attempts`` and ``n_fev == 8 * attempts + 2`` (automatic
 ``h0``: ``hinit`` costs two evaluations, spec §3.5); and the three
 ``"dense"`` rows at FP64, where the save grid sets no floor on the steps.
+
+On ``cpu`` at FP64 the attempts of every row, the ``"dense"`` rows included,
+are also asserted to lie within ``max(2, 1 %)`` of the spec's measured value
+(the FP64 counts do not depend on the order of floating-point operations;
+the margin was calibrated on one platform). Other backends and FP32 are held
+to the ranges only.
 """
 
 from __future__ import annotations
@@ -29,22 +35,24 @@ TOLERANCES = {"fp64": (1e-7, 1e-9), "fp32": (1e-4, 1e-6)}
 D_BY_SHIFT = {float(s): c for s, c in zip(D_SHIFTS, D_CASES, strict=True)}
 
 # (case, FP64 range, FP64 measured, FP32 range, FP32 measured), spec T17 table.
-ROWS: list[tuple[AffineCase, tuple[int, int], str, tuple[int, int], str]] = [
-    (L_BY_DELTA[0.0], (50, 100), "56", (50, 100), "53"),
-    (L_BY_DELTA[2.0], (60, 180), "100", (50, 100), "53"),
-    (L_BY_DELTA[20.0], (420, 1260), "701", (150, 460), "256"),
-    (L_BY_DELTA[200.0], (2800, 8300), "4627", (760, 2300), "1273"),
-    (S1, (190, 560), "310", (70, 210), "117"),
-    (Q, (56, 170), "93", (50, 100), "56"),
-    (PR_CASES[0], (40, 80), "44", (40, 80), "44-45"),
-    (PR_CASES[1], (40, 80), "44", (40, 80), "44-45"),
-    (PR_CASES[2], (40, 80), "44", (40, 80), "44-45"),
-    (PR_CASES[3], (55, 170), "92", (40, 110), "60"),
-    (D_BY_SHIFT[0.0], (68, 200), "113", (40, 100), "41"),
-    (D_BY_SHIFT[0.1], (240, 730), "404", (40, 100), "55"),
-    (D_BY_SHIFT[0.4], (160, 490), "271", (40, 100), "41"),
-    (D_BY_SHIFT[1.0], (43, 130), "72", (40, 100), "41"),
-    (D_BY_SHIFT[2.0], (40, 80), "43", (40, 100), "41"),
+# The FP64 measured value is an integer: on cpu it is also asserted, to
+# max(2, 1 %). The FP32 one is message text only.
+ROWS: list[tuple[AffineCase, tuple[int, int], int, tuple[int, int], str]] = [
+    (L_BY_DELTA[0.0], (50, 100), 56, (50, 100), "53"),
+    (L_BY_DELTA[2.0], (60, 180), 100, (50, 100), "53"),
+    (L_BY_DELTA[20.0], (420, 1260), 701, (150, 460), "256"),
+    (L_BY_DELTA[200.0], (2800, 8300), 4627, (760, 2300), "1271-1273"),
+    (S1, (190, 560), 310, (70, 210), "116-117"),
+    (Q, (56, 170), 93, (50, 100), "56"),
+    (PR_CASES[0], (40, 80), 44, (40, 80), "44-45"),
+    (PR_CASES[1], (40, 80), 44, (40, 80), "44-45"),
+    (PR_CASES[2], (40, 80), 44, (40, 80), "44-45"),
+    (PR_CASES[3], (55, 170), 92, (40, 110), "60"),
+    (D_BY_SHIFT[0.0], (68, 200), 113, (40, 100), "41"),
+    (D_BY_SHIFT[0.1], (240, 730), 404, (40, 100), "55"),
+    (D_BY_SHIFT[0.4], (160, 490), 271, (40, 100), "41"),
+    (D_BY_SHIFT[1.0], (43, 130), 72, (40, 100), "41"),
+    (D_BY_SHIFT[2.0], (40, 80), 43, (40, 100), "41"),
 ]
 
 
@@ -59,6 +67,20 @@ def _params():
 
 def _attempts(res: BatchResult) -> int:
     return int(res.n_accepted[0]) + int(res.n_rejected[0])
+
+
+def _check_cpu_margin(
+    backend: str, precision: str, att: int, measured: int | str, label: str
+) -> None:
+    """On cpu at FP64 only: ``|attempts - measured| <= max(2, 1 %)`` (spec T17)."""
+    if backend != "cpu" or precision != "fp64":
+        return
+    assert isinstance(measured, int), label
+    margin = max(2.0, 0.01 * measured)
+    assert abs(att - measured) <= margin, (
+        f"{label}: {att} attempts differ from the spec's measured {measured} by "
+        f"{att - measured:+d}, beyond max(2, 1 %) = {margin:g}"
+    )
 
 
 def _check_identities(res: BatchResult, label: str, extra_fev: int) -> None:
@@ -82,7 +104,7 @@ def test_counts_clip(
     case: AffineCase,
     precision: str,
     rng: tuple[int, int],
-    measured: str,
+    measured: int | str,
 ) -> None:
     rtol, atol = TOLERANCES[precision]
     res = solve_affine(rodas5p_backend, case, precision=precision, rtol=rtol, atol=atol)
@@ -92,19 +114,20 @@ def test_counts_clip(
     assert lo <= att <= hi, (
         f"{label}: {att} attempts outside [{lo}, {hi}] (spec measured {measured})"
     )
+    _check_cpu_margin(rodas5p_backend, precision, att, measured, label)
     _check_identities(res, label, extra_fev=2)
 
 
 @pytest.mark.parametrize(
     ("case", "rng", "measured"),
     [
-        pytest.param(L_BY_DELTA[0.0], (21, 63), "35", id="L_delta0"),
-        pytest.param(S1, (170, 520), "288", id="S1"),
-        pytest.param(D_BY_SHIFT[2.0], (4, 15), "6", id="D_s2"),
+        pytest.param(L_BY_DELTA[0.0], (21, 63), 35, id="L_delta0"),
+        pytest.param(S1, (170, 520), 288, id="S1"),
+        pytest.param(D_BY_SHIFT[2.0], (4, 15), 6, id="D_s2"),
     ],
 )
 def test_counts_dense_fp64(
-    rodas5p_backend: str, case: AffineCase, rng: tuple[int, int], measured: str
+    rodas5p_backend: str, case: AffineCase, rng: tuple[int, int], measured: int
 ) -> None:
     res = solve_affine(
         rodas5p_backend, case, precision="fp64", rtol=1e-7, atol=1e-9, save_mode="dense"
@@ -115,6 +138,7 @@ def test_counts_dense_fp64(
     assert lo <= att <= hi, (
         f"{label}: {att} attempts outside [{lo}, {hi}] (spec measured {measured})"
     )
+    _check_cpu_margin(rodas5p_backend, "fp64", att, measured, label)
     _check_identities(res, label, extra_fev=2)
 
 

@@ -79,8 +79,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (spec §13): a few quoted measurements fixed with no threshold changed;
   the details the implementation had to assume are written down for the
   kernel; T16(a), T17 and T19 are adjusted; and a new test T24 pins the
-  step controller as a function. The code does not yet implement the
-  changed tests.
+  step controller as a function.
+- The `cpu` code and tests follow those corrections. The Rodas5P reference
+  exposes its step-size controller as one function,
+  `omnitool.reference.rodas5p_numpy.controller`, used by `integrate` for
+  accepted and rejected attempts alike (results unchanged bitwise), with
+  its acceptance test T24 on `cpu`; T17 asserts the FP64 `cpu` attempts to
+  `max(2, 1 %)` of the spec's measured values; the T16(a) L batch perturbs
+  `Omega` so that no two members are alike. T19's changed device comparison
+  is not implemented: it needs the `cuda` kernel (spec §11 step 6).
 - `BatchResult.y` is typed `np.ndarray | None` (it is `None` with
   `save_state=False`), and the backend registry is keyed by method:
   `omnitool.backends.available(method)` and `get(name, method)`. The `cuda`

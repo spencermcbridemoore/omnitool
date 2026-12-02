@@ -3,15 +3,17 @@
 Defined once (``docs/PHASE1_SPEC.md`` §8, T16(a), T22) so the scheduling and
 observables tests cannot drift apart:
 
-- the L batch: the four ``Delta`` of problem L cycled through the members;
-- the D batch: the five shifts of problem D cycled through the members;
-- in both, member ``i`` has its last parameter (``Delta``, respectively the
-  modulation depth ``p_6``) multiplied by ``1 + 1e-3 i``.
+- the L batch: the four ``Delta`` of problem L cycled through the members,
+  member ``i`` with ``Omega`` (parameter 1 of ``(Gamma, Omega, Delta)``)
+  multiplied by ``1 + 1e-3 i``;
+- the D batch: the five shifts of problem D cycled through the members,
+  member ``i`` with the modulation depth ``p_6`` multiplied by ``1 + 1e-3 i``;
 
-Orchestrator rulings where the spec is silent: "random ``W`` (seed 0)" is
-``default_rng(0).standard_normal((2, n_state))``; the weights are
-``default_rng(1).random(64)``; the groups are ``i mod 4``. Every array is
-returned in the run's dtype, cast here, so the API never sees a lossy cast.
+so no two members of a batch are alike (spec T16(a)). T22's ``W`` is
+``default_rng(0).standard_normal((2, n_state))``, its weights are
+``default_rng(1).random(64)`` and its groups ``i mod 4``, as the spec states.
+Every array is returned in the run's dtype, cast here, so the API never sees
+a lossy cast.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ from omnitool import AffineProblem, BatchResult
 
 __all__ = [
     "DTYPES",
+    "D_DEPTH",
+    "L_OMEGA",
     "N_GROUPS",
     "N_MEMBERS",
     "PERTURBATION",
@@ -79,13 +83,19 @@ def _cycled(
     keys: tuple[float, ...],
     dtype: type[np.floating],
     n_members: int,
-    perturb: bool,
+    perturbed: int | None,
 ) -> RodasBatch:
+    """Cycle ``cases`` through ``n_members``; scale column ``perturbed`` of the parameters.
+
+    With ``perturbed`` an index, member ``i`` has that parameter multiplied by
+    ``1 + 1e-3 i`` (in float64, before the cast); with ``None`` the members
+    are the cases themselves. ``keys`` are the natural sort keys of the cases.
+    """
     members = [cases[i % len(cases)] for i in range(n_members)]
     y0, params = pa.batch(members)
-    if perturb:
+    if perturbed is not None:
         params = params.copy()
-        params[:, -1] *= 1.0 + PERTURBATION * np.arange(n_members)
+        params[:, perturbed] *= 1.0 + PERTURBATION * np.arange(n_members)
     return RodasBatch(
         problem=cases[0].problem,
         y0=y0.astype(dtype),
@@ -96,17 +106,28 @@ def _cycled(
     )
 
 
+L_OMEGA = 1
+"""Column of ``Omega`` in L's parameters ``(Gamma, Omega, Delta)``."""
+D_DEPTH = 6
+"""Column of the modulation depth ``p_6`` in D's parameters."""
+
+
 def l_batch(dtype: type[np.floating], n_members: int = N_MEMBERS) -> RodasBatch:
-    """Problem L, ``Delta in {0, 2, 20, 200}`` cycled, ``Delta`` scaled by ``1 + 1e-3 i``."""
+    """Problem L, ``Delta in {0, 2, 20, 200}`` cycled, ``Omega`` scaled by ``1 + 1e-3 i``.
+
+    ``shift`` is the unperturbed ``Delta`` of each member.
+    """
     deltas = tuple(float(c.params[2]) for c in pa.L_CASES)
-    return _cycled(pa.L_CASES, deltas, dtype, n_members, perturb=True)
+    return _cycled(pa.L_CASES, deltas, dtype, n_members, perturbed=L_OMEGA)
 
 
 def d_batch(
     dtype: type[np.floating], n_members: int = N_MEMBERS, perturb: bool = True
 ) -> RodasBatch:
     """Problem D, the five shifts cycled; with ``perturb``, ``p_6`` scaled by ``1 + 1e-3 i``."""
-    return _cycled(pa.D_CASES, pa.D_SHIFTS, dtype, n_members, perturb=perturb)
+    return _cycled(
+        pa.D_CASES, pa.D_SHIFTS, dtype, n_members, perturbed=D_DEPTH if perturb else None
+    )
 
 
 def observables(n_state: int, dtype: type[np.floating]) -> np.ndarray:

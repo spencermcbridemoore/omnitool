@@ -58,6 +58,8 @@ def _permutation() -> np.ndarray:
 def test_t16a_l_batch_permutation(rodas5p_backend: str, precision: str) -> None:
     dtype = br.DTYPES[precision]
     batch = br.l_batch(dtype)
+    assert batch.params.dtype == dtype
+    assert len(np.unique(batch.params, axis=0)) == br.N_MEMBERS, "two members are alike"
     w = br.observables(batch.problem.n_state, dtype)
     perm = _permutation()
     direct = br.solve(batch, rodas5p_backend, precision, observables=w)
@@ -71,6 +73,8 @@ def test_t16a_l_batch_permutation(rodas5p_backend: str, precision: str) -> None:
 def test_t16ab_d_batch_permutation_and_sort_key(rodas5p_backend: str, precision: str) -> None:
     dtype = br.DTYPES[precision]
     batch = br.d_batch(dtype)
+    assert batch.params.dtype == dtype
+    assert len(np.unique(batch.params, axis=0)) == br.N_MEMBERS, "two members are alike"
     w = br.observables(batch.problem.n_state, dtype)
     perm = _permutation()
     direct = br.solve(batch, rodas5p_backend, precision, observables=w)

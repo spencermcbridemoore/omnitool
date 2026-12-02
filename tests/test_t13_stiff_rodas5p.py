@@ -1,7 +1,7 @@
 """T13 — Rodas5P stiff accuracy and L-stability on Prothero–Robinson (``docs/PHASE1_SPEC.md`` §8).
 
 (a) Stiff order at FP64 with a fixed step, on the manifold, ``lambda = 1e5``
-(saving at ``(0, T)`` only, orchestrator ruling as in T11). (b) L-stability:
+(saving at ``(0, 2)`` only, as the spec states and as in T11). (b) L-stability:
 one step from ``y0 = 1`` far off the manifold. (c) One huge step on the
 manifold. (b) and (c) run at both precisions through the one-step entry
 point.

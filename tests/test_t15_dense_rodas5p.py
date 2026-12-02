@@ -2,8 +2,7 @@
 
 One step from ``y0`` of size ``h``, then the quartic continuous extension at
 ``theta in {0.25, 0.5, 0.75}``. The error ratios are asserted at FP64 and
-the bitwise endpoint values at both precisions (orchestrator ruling: the
-spec names no precision for T15).
+the bitwise endpoint values at both precisions, as the spec states.
 """
 
 from __future__ import annotations

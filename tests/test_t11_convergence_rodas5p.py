@@ -2,9 +2,10 @@
 
 FP64 is the order test: the endpoint error must fall as ``h^5``. FP32 is a
 precision-consistency test against FP64 at the same steps; no FP32 slope is
-asserted. Fixed-step runs save at ``(0, T)`` only (orchestrator ruling: the
-spec names no grid, and a finer save grid would clip the steps in
-``"clip"`` mode, so they would no longer be uniform).
+asserted. Fixed-step runs save at ``(0, T)`` only, as the spec states: a
+finer save grid would adjust steps to the save times in ``"clip"`` mode, so
+they would no longer be uniform (the slopes then drop to 4.75 on S1 and 2.10
+on PR).
 """
 
 from __future__ import annotations

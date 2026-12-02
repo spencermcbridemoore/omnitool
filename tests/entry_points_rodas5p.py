@@ -1,7 +1,8 @@
 """Per-backend dispatch for the Rodas5P test entry points (``docs/PHASE1_SPEC.md`` §4.1).
 
 The one-step assertions of T12, T13(b), T13(c) and T15 need a single step
-and a single dense evaluation from a member's initial state. On ``cpu`` they
+and a single dense evaluation from a member's initial state, and T24 needs
+one call of the step-size controller of spec §3.4. On ``cpu`` they
 go through the NumPy reference; the ``cuda`` entry points are added here, in
 one place, in step 6 of the spec's order of work. Any backend without a
 branch raises ``NotImplementedError`` rather than skipping silently.
@@ -16,7 +17,7 @@ import numpy as np
 from omnitool.reference import rodas5p_numpy as ref
 from problems_affine import AffineCase
 
-__all__ = ["DTYPES", "dense_once", "one_step"]
+__all__ = ["DTYPES", "controller_once", "dense_once", "one_step"]
 
 DTYPES: dict[str, type[np.floating]] = {"fp32": np.float32, "fp64": np.float64}
 
@@ -69,4 +70,40 @@ def dense_once(
         y0 = np.asarray(case.y0, dtype=dtype)
         dense = np.stack([ref.dense_eval(y0, y_new, u, dtype(th), dtype) for th in theta])
         return y_new, dense
+    raise _not_built(backend)
+
+
+def controller_once(
+    backend: str,
+    precision: str,
+    err: float,
+    h: float,
+    h_acc: float | None,
+    err_acc: float | None,
+    after_reject: bool,
+    h_before: float | None,
+) -> tuple[bool, np.floating, np.floating | None, np.floating | None]:
+    """One call of the step-size controller of spec §3.4 (T24).
+
+    The non-``None`` inputs are cast to the run's dtype; ``None`` means no
+    earlier accepted step (``h_acc``, ``err_acc``) or a step not adjusted to
+    a save time (``h_before``). Returns ``(accept, h_new, h_acc, err_acc)``,
+    the last two being the controller's state after the call, in the run's
+    dtype (``None`` stays ``None``).
+    """
+    dtype = DTYPES[precision]
+
+    def cast(x: float | None) -> np.floating | None:
+        return None if x is None else dtype(x)
+
+    if backend == "cpu":
+        return ref.controller(
+            dtype(err),
+            dtype(h),
+            cast(h_acc),
+            cast(err_acc),
+            bool(after_reject),
+            cast(h_before),
+            dtype,
+        )
     raise _not_built(backend)

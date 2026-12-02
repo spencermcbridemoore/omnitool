@@ -32,10 +32,12 @@ Numerics (spec §3):
   ``U_8`` (the embedded solution is ``Y_8``);
 - error norm ``err = sqrt(mean((U_8,i / sc_i)^2))``,
   ``sc_i = atol + rtol max(|y_n,i|, |y_n+1,i|)``; accept when ``err <= 1``;
-- Gustafsson's predictive controller (HW II §IV.8) with ``q = 5``,
-  ``safe = 0.9`` and ``fac`` clamped to ``[1/6, 5]``, ``h_new = h / fac``;
+- Gustafsson's predictive controller (HW II §IV.8) as one function,
+  :func:`controller` (spec §3.4, tested by T24): ``q = 5``, ``safe = 0.9``
+  and ``fac`` clamped to ``[1/6, 5]``, ``h_new = h / fac``;
   ``err_acc = max(err, 1e-2)``; no growth on the first accepted step after a
-  rejection;
+  rejection, and no shrinking below ``h_before`` after an accepted step
+  adjusted to a save time in ``"clip"`` mode;
 - initial step by Hairer's ``hinit`` (HNW I §II.4, eq. 4.14, in the form of
   Hairer's ``dopri5.f``, exponent 1/5, two evaluations of ``f``) followed by
   the floor ``h >= 100 * 16 eps max(|t0|, 1)`` (spec §3.5);
@@ -49,6 +51,7 @@ Numerics (spec §3):
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -67,6 +70,7 @@ __all__ = [
     "AffineSystem",
     "MemberResult",
     "coefficients",
+    "controller",
     "dense_eval",
     "error_norm",
     "hinit",
@@ -179,18 +183,12 @@ class _Consts(NamedTuple):
     d: np.ndarray
     H: np.ndarray
     gamma: np.floating
-    inv_q: np.floating
-    safe: np.floating
-    fac_min: np.floating
-    fac_max: np.floating
-    err_acc_floor: np.floating
     one: np.floating
     zero: np.floating
 
 
 def _consts(dtype: type[np.floating]) -> _Consts:
     arrs = tab.as_arrays(dtype)
-    one = dtype(1)
     return _Consts(
         a=arrs["a"],
         C=arrs["C"],
@@ -198,13 +196,31 @@ def _consts(dtype: type[np.floating]) -> _Consts:
         d=arrs["d"],
         H=arrs["H"],
         gamma=dtype(arrs["gamma"][()]),
+        one=dtype(1),
+        zero=dtype(0),
+    )
+
+
+class _CtrlConsts(NamedTuple):
+    one: np.floating
+    inv_q: np.floating
+    safe: np.floating
+    fac_min: np.floating
+    fac_max: np.floating
+    err_acc_floor: np.floating
+
+
+@functools.cache
+def _ctrl_consts(dtype: type[np.floating]) -> _CtrlConsts:
+    """The constants of spec §3.4 in ``dtype``, built once per dtype."""
+    one = dtype(1)
+    return _CtrlConsts(
+        one=one,
         inv_q=one / dtype(Q),
         safe=dtype(SAFE),
         fac_min=one / dtype(FAC_MIN_DEN),
         fac_max=dtype(FAC_MAX),
         err_acc_floor=dtype(ERR_ACC_FLOOR),
-        one=one,
-        zero=dtype(0),
     )
 
 
@@ -412,6 +428,55 @@ def dense_eval(
 
 
 # --------------------------------------------------------------------------
+# Step-size controller
+# --------------------------------------------------------------------------
+
+
+def controller(
+    err: np.floating | float,
+    h: np.floating | float,
+    h_acc: np.floating | float | None,
+    err_acc: np.floating | float | None,
+    after_reject: bool,
+    h_before: np.floating | float | None,
+    dtype: type[np.floating] = np.float64,
+) -> tuple[bool, np.floating, np.floating | None, np.floating | None]:
+    """Gustafsson's predictive controller of spec §3.4, one attempt.
+
+    ``err`` is the error norm of the attempt and ``h`` its step as taken;
+    ``h_acc`` and ``err_acc`` are those of the most recent accepted step of
+    the member, or ``None`` if it has none; ``after_reject`` says the attempt
+    immediately before was rejected; ``h_before`` is the step the controller
+    had proposed before this one was adjusted to a save time, or ``None`` if
+    it was not adjusted. All arithmetic is in ``dtype``.
+
+    Returns ``(accept, h_new, h_acc, err_acc)``; the last two are the state
+    after the call: on an accepted step ``h_acc = h`` and
+    ``err_acc = max(err, 1e-2)``, on a rejection the state as passed in.
+    ``fixed_step`` is the caller's business: it bypasses this function.
+    """
+    k = _ctrl_consts(dtype)
+    err = dtype(err)
+    h = dtype(h)
+    h_acc = None if h_acc is None else dtype(h_acc)
+    err_acc = None if err_acc is None else dtype(err_acc)
+    accept = bool(err <= k.one)
+    fac = min(max(err**k.inv_q / k.safe, k.fac_min), k.fac_max)
+    if not accept:
+        return False, dtype(h / fac), h_acc, err_acc
+    if h_acc is not None and err_acc is not None:
+        fac_gus = (h_acc / h) * (err * err / err_acc) ** k.inv_q / k.safe
+        fac_gus = min(max(fac_gus, k.fac_min), k.fac_max)
+        fac = max(fac, fac_gus)
+    h_new = h / fac
+    if after_reject:
+        h_new = min(h_new, h)
+    elif h_before is not None:
+        h_new = max(h_new, dtype(h_before))
+    return True, dtype(h_new), h, max(err, k.err_acc_floor)
+
+
+# --------------------------------------------------------------------------
 # Initial step
 # --------------------------------------------------------------------------
 
@@ -552,10 +617,10 @@ def integrate(
         n_fev += extra
         h = max(h, initial_step_floor(t, dtype))
 
-    have_accepted = False  # an accepted step exists in this run
     rejected_last = False  # the attempt immediately before was rejected
-    h_acc = cs.zero
-    err_acc = cs.err_acc_floor
+    # The controller's state: None until the member has an accepted step.
+    h_acc: np.floating | None = None
+    err_acc: np.floating | None = None
 
     while True:
         if t >= t_end_d:
@@ -588,7 +653,20 @@ def integrate(
             status = NON_FINITE
             break
 
-        if fixed is not None or err <= cs.one:
+        if fixed is not None:
+            accept, h_new = True, fixed
+        else:
+            accept, h_new, h_acc, err_acc = controller(
+                err,
+                h,
+                h_acc,
+                err_acc,
+                rejected_last,
+                h_before if clip and adjusted else None,
+                dtype,
+            )
+
+        if accept:
             n_accepted += 1
             t_new = target if adjusted else t + h
             # Save times reached by this step.
@@ -600,30 +678,12 @@ def integrate(
                     out[save_idx] = dense_eval(y, y_new, u, (ts - t) / h, dtype)
                 save_idx += 1
             h_last = h
-            if fixed is not None:
-                h_new = fixed
-            else:
-                fac = min(max(err**cs.inv_q / cs.safe, cs.fac_min), cs.fac_max)
-                if have_accepted:
-                    fac_gus = (h_acc / h) * (err * err / err_acc) ** cs.inv_q / cs.safe
-                    fac_gus = min(max(fac_gus, cs.fac_min), cs.fac_max)
-                    fac = max(fac, fac_gus)
-                h_new = h / fac
-                if rejected_last:
-                    h_new = min(h_new, h)
-                elif clip and adjusted:
-                    h_new = max(h_new, h_before)
-                h_acc = h
-                err_acc = max(err, cs.err_acc_floor)
-                have_accepted = True
             rejected_last = False
             t = t_new
             y = y_new
-            h = dtype(h_new)
         else:
             n_rejected += 1
             rejected_last = True
-            fac = min(max(err**cs.inv_q / cs.safe, cs.fac_min), cs.fac_max)
-            h = dtype(h / fac)
+        h = dtype(h_new)
 
     return result()
