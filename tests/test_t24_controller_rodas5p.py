@@ -1,7 +1,7 @@
 """T24 — the Rodas5P step-size controller as a function (``docs/PHASE1_SPEC.md`` §3.4, §8).
 
 Through the controller entry point of ``tests/entry_points_rodas5p.py``, at
-both precisions, with ``h = 0.1``: the eleven rows a-k of the spec's table,
+both precisions, with ``h = 0.1``: the twelve rows a-l of the spec's table,
 copied as printed ("none" is ``None``). Asserted per row: ``accept``;
 ``h_new / h`` to a relative ``1e-10`` at FP64 and ``1e-5`` at FP32; the state
 after the call (``h_acc = h`` and ``err_acc = max(err, 1e-2)`` after an
@@ -43,7 +43,7 @@ class Row(NamedTuple):
     """``err_acc`` after the call, as the spec's sentence under the table gives it."""
 
 
-# Spec T24 table, rows a-k, exactly as printed.
+# Spec T24 table, rows a-l, exactly as printed.
 ROWS: tuple[Row, ...] = (
     Row("a", 0.5, None, None, False, None, True, 1.0338285195, 0.5),
     Row("b", 0.0, None, None, False, None, True, 6.0, 0.01),
@@ -56,6 +56,7 @@ ROWS: tuple[Row, ...] = (
     Row("i", 1e-10, None, None, False, 1.0, True, 10.0, 0.01),
     Row("j", 1e-10, None, None, False, 0.3, True, 6.0, 0.01),
     Row("k", 1e-10, None, None, True, 1.0, True, 1.0, 0.01),
+    Row("l", 1.0, None, None, False, None, True, 0.9, 1.0),
 )
 
 

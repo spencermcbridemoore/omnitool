@@ -202,7 +202,9 @@ and 5:
 The controller is one function, `controller(err, h, h_acc, err_acc,
 after_reject, h_before) -> (accept, h_new)` with the state update above,
 on the device and in the reference alike, and it has a test entry point
-(T24).
+(T24). An implementation may return the updated `h_acc` and `err_acc`
+instead of changing them in place, and may take the precision as an
+argument.
 
 `max_steps` counts accepted plus rejected attempts. A member stops with
 `STEP_TOO_SMALL` when `|h| < 16 * eps * max(|t|, 1)`; the floor is tested on
@@ -717,10 +719,13 @@ means no earlier accepted step.
 | i    | 1e-10 | none    | none      | no                | 1.0        | yes    | 10             |
 | j    | 1e-10 | none    | none      | no                | 0.3        | yes    | 6              |
 | k    | 1e-10 | none    | none      | yes               | 1.0        | yes    | 1              |
+| l    | 1     | none    | none      | no                | none       | yes    | 0.9            |
 
 After an accepted row the state reads `h_acc = 0.1` and
-`err_acc = max(err, 1e-2)`: 0.5 in rows a, f and g, 0.01 in the others.
-After rows d and e the state is unchanged.
+`err_acc = max(err, 1e-2)`: 0.5 in rows a, f and g, 1 in row l, 0.01 in the
+others. After rows d and e the state is unchanged. Row l is the acceptance
+boundary: a controller that accepts only on `err < 1` passes rows a–k and
+fails it.
 
 ## 9. RydIQule adapter (optional extra)
 
@@ -847,5 +852,6 @@ precisions of T15 and T16(e); the random draws of T22.
 Changed tests, which the code has yet to follow: T16(a) now perturbs
 `Omega` in the L batch (its `Delta = 0` members were identical); T17 gains
 the FP64 `cpu` margin; T19 compares PR with `lambda = 1e5` in `"dense"`
-mode at `t_end` only; T24 is new and needs the reference to expose its
+mode at `t_end` only; T24 is new (its row l, the acceptance boundary, was
+added on 2026-12-04) and needs the reference to expose its
 controller.
