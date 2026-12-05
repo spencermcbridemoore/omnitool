@@ -1,11 +1,14 @@
 """Per-backend dispatch for the Rodas5P test entry points (``docs/PHASE1_SPEC.md`` §4.1).
 
 The one-step assertions of T12, T13(b), T13(c) and T15 need a single step
-and a single dense evaluation from a member's initial state, and T24 needs
-one call of the step-size controller of spec §3.4. On ``cpu`` they
-go through the NumPy reference; the ``cuda`` entry points are added here, in
-one place, in step 6 of the spec's order of work. Any backend without a
-branch raises ``NotImplementedError`` rather than skipping silently.
+and a single dense evaluation from a member's initial state, T24 needs
+one call of the step-size controller of spec §3.4, and T20 one
+factor-and-solve of a given matrix and right-hand side (spec §3.8). On
+``cpu`` the step, dense and controller entry points go through the NumPy
+reference, and the factor-and-solve is written directly with NumPy in this
+file without it; the ``cuda`` entry points are added here, in one place, in
+step 6 of the spec's order of work. Any backend without a branch raises
+``NotImplementedError`` rather than skipping silently.
 """
 
 from __future__ import annotations
@@ -14,10 +17,11 @@ from collections.abc import Sequence
 
 import numpy as np
 
+from omnitool import Status
 from omnitool.reference import rodas5p_numpy as ref
 from problems_affine import AffineCase
 
-__all__ = ["DTYPES", "controller_once", "dense_once", "one_step"]
+__all__ = ["DTYPES", "controller_once", "dense_once", "factor_solve_once", "one_step"]
 
 DTYPES: dict[str, type[np.floating]] = {"fp32": np.float32, "fp64": np.float64}
 
@@ -106,4 +110,35 @@ def controller_once(
             cast(h_before),
             dtype,
         )
+    raise _not_built(backend)
+
+
+def factor_solve_once(
+    backend: str, m: np.ndarray, r: np.ndarray, precision: str
+) -> tuple[np.ndarray, int]:
+    """One factor-and-solve of ``m x = r`` (spec §3.8, T20).
+
+    ``m`` (``n x n``) and ``r`` (``n``) are cast to the run's dtype. Returns
+    ``(x, status)``: ``x`` of shape ``(n,)`` in the run's dtype, all NaN
+    unless ``status`` is ``Status.SUCCESS``; ``status`` is an ``int`` equal
+    to a member of ``omnitool.Status`` (``NON_FINITE`` or
+    ``SINGULAR_MATRIX`` otherwise).
+    """
+    dtype = DTYPES[precision]
+    m_cast = np.asarray(m, dtype=dtype)
+    r_cast = np.asarray(r, dtype=dtype)
+    if backend == "cpu":
+        # Spec §3.8, the cpu sentence: LAPACK factorises; a non-finite entry of
+        # M ends the member with NON_FINITE before the solve, and a LinAlgError
+        # maps to SINGULAR_MATRIX. Written here with NumPy, not through the
+        # reference.
+        nan = np.full(r_cast.shape, np.nan, dtype=dtype)
+        if not np.all(np.isfinite(m_cast)):
+            return nan, int(Status.NON_FINITE)
+        try:
+            x = np.linalg.solve(m_cast, r_cast)
+        except np.linalg.LinAlgError:
+            return nan, int(Status.SINGULAR_MATRIX)
+        assert x.dtype == dtype, f"numpy.linalg.solve returned {x.dtype}, run dtype {dtype}"
+        return x, int(Status.SUCCESS)
     raise _not_built(backend)

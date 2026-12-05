@@ -59,6 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   thresholds. `method="rodas5p"` on `cuda` raises `NotImplementedError`
   until the kernel exists (spec §11 step 6); the Rodas5P tests are
   parameterised over the backends that implement the method.
+- Acceptance test T20, factor-and-solve (`tests/test_t20_factor_solve.py`),
+  on `cpu` at both precisions through a new test entry point
+  `factor_solve_once`, which follows the `cpu` sentence of spec §3.8 with
+  `numpy.linalg.solve` and does not use the NumPy reference; `TP` and `P3`
+  are checked against their exact rational solutions. The `cuda` branch
+  comes with the kernel (spec §11 step 6).
 
 - The optional extra `omnitool[rydiqule]` (pins `rydiqule==2.1.3`) and the
   extraction half of the RydIQule adapter, `omnitool.adapters.rydiqule`:
