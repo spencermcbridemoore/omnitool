@@ -33,6 +33,10 @@ _ENTRY_POINTS: dict[tuple[str, str], tuple[str, str]] = {
     ("cpu", "dopri5"): ("omnitool.backends.cpu", "solve_batch_cpu"),
     ("cpu", "rodas5p"): ("omnitool.backends.cpu", "solve_rodas5p_cpu"),
     ("cuda", "dopri5"): ("omnitool.backends.cuda", "solve_batch_cuda"),
+    # Registered ahead of its driver loop (Phase 1 spec §11, step 6): the entry point
+    # raises NotImplementedError, and the registration is what runs the Rodas5P tests
+    # on cuda, where those that need solve_batch fail until the driver exists.
+    ("cuda", "rodas5p"): ("omnitool.backends.cuda_rodas5p", "solve_rodas5p_cuda"),
 }
 
 # backend -> (module, attribute) of the group-sum function (Phase 1 spec §4.4, ADR 0012).

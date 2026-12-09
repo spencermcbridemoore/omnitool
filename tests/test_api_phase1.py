@@ -3,8 +3,9 @@
 A call that passes validation runs on ``cpu``, which implements
 ``method="rodas5p"``; the inline problems are tiny, so
 :func:`_passes_validation` solves them and checks that every member returns
-``Status.SUCCESS``. ``cuda`` does not implement Rodas5P yet: a valid call
-there ends in ``NotImplementedError`` from the registry, without a device.
+``Status.SUCCESS``. On ``cuda`` Rodas5P is registered, but its chunk entry
+point has no driver yet (spec §11, step 6, second part): a valid call there
+ends in ``NotImplementedError`` from that entry point, without a device.
 """
 
 from __future__ import annotations
@@ -85,10 +86,11 @@ def test_registry_is_keyed_by_backend_and_method() -> None:
     assert backends.METHODS == ("dopri5", "rodas5p")
     assert backends.available() == ("cpu", "cuda")
     assert backends.available("dopri5") == ("cpu", "cuda")
-    assert backends.available("rodas5p") == ("cpu",)
+    assert backends.available("rodas5p") == ("cpu", "cuda")
     assert callable(backends.get("cpu"))
     assert callable(backends.get("cpu", "dopri5"))
     assert callable(backends.get("cpu", "rodas5p"))
+    assert callable(backends.get("cuda", "rodas5p"))
     assert callable(backends.get_group_sums("cpu"))
 
 
@@ -100,16 +102,14 @@ def test_registry_errors() -> None:
     with pytest.raises(ValueError, match="method must be one of"):
         backends.available("radau")
     with pytest.raises(NotImplementedError, match="not implemented yet"):
-        backends.get("cuda", "rodas5p")
-    with pytest.raises(NotImplementedError, match="not implemented yet"):
         backends.get_group_sums("cuda")
     with pytest.raises(ValueError, match="backend must be one of"):
         backends.get_group_sums("numba")
 
 
 def test_rodas5p_on_cuda_is_not_implemented_yet() -> None:
-    """Raised by the registry after validation, so it needs no device."""
-    with pytest.raises(NotImplementedError, match="not implemented yet"):
+    """Raised by the chunk entry point before it touches CuPy, so it needs no device."""
+    with pytest.raises(NotImplementedError, match=r"not implemented yet.*part 2 of step 6"):
         _call(AFFINE, backend="cuda")
 
 

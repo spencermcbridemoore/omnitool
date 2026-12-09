@@ -6,9 +6,10 @@ one call of the step-size controller of spec §3.4, and T20 one
 factor-and-solve of a given matrix and right-hand side (spec §3.8). On
 ``cpu`` the step, dense and controller entry points go through the NumPy
 reference, and the factor-and-solve is written directly with NumPy in this
-file without it; the ``cuda`` entry points are added here, in one place, in
-step 6 of the spec's order of work. Any backend without a branch raises
-``NotImplementedError`` rather than skipping silently.
+file without it. On ``cuda`` each goes through the kernel's own test entry
+point (:mod:`omnitool.backends.cuda_rodas5p`), one member per launch. Any
+backend without a branch raises ``NotImplementedError`` rather than skipping
+silently.
 """
 
 from __future__ import annotations
@@ -27,10 +28,12 @@ DTYPES: dict[str, type[np.floating]] = {"fp32": np.float32, "fp64": np.float64}
 
 
 def _not_built(backend: str) -> NotImplementedError:
-    return NotImplementedError(
-        f"the Rodas5P test entry points have no {backend!r} branch yet "
-        "(docs/PHASE1_SPEC.md §11, step 6)"
-    )
+    return NotImplementedError(f"the Rodas5P test entry points have no {backend!r} branch")
+
+
+def _require_success(status: int, what: str) -> None:
+    if status != Status.SUCCESS:
+        raise RuntimeError(f"{what} ended with status {status}")
 
 
 def _cpu_step(
@@ -46,6 +49,11 @@ def _cpu_step(
     return y_new, u
 
 
+def _cuda_member(case: AffineCase) -> tuple[np.ndarray, np.ndarray]:
+    """The case as a batch of one member: ``(1, n_state)`` and ``(1, n_params)``."""
+    return case.y0[None, :], case.params.reshape(1, case.problem.n_params)
+
+
 def one_step(
     backend: str, case: AffineCase, h: float, precision: str, t: float = 0.0
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -57,6 +65,13 @@ def one_step(
     dtype = DTYPES[precision]
     if backend == "cpu":
         return _cpu_step(case, h, dtype, t)
+    if backend == "cuda":
+        from omnitool.backends import cuda_rodas5p
+
+        y0, params = _cuda_member(case)
+        y_new, u, _, status = cuda_rodas5p.step_cuda(case.problem, y0, params, t, h, dtype)
+        _require_success(int(status[0]), f"one step of {case.name} with h={h}")
+        return y_new[0], u[0]
     raise _not_built(backend)
 
 
@@ -74,6 +89,15 @@ def dense_once(
         y0 = np.asarray(case.y0, dtype=dtype)
         dense = np.stack([ref.dense_eval(y0, y_new, u, dtype(th), dtype) for th in theta])
         return y_new, dense
+    if backend == "cuda":
+        from omnitool.backends import cuda_rodas5p
+
+        y0, params = _cuda_member(case)
+        y_new, dense, status = cuda_rodas5p.dense_cuda(
+            case.problem, y0, params, 0.0, h, np.asarray(theta, dtype=dtype), dtype
+        )
+        _require_success(int(status[0]), f"one step of {case.name} with h={h}")
+        return y_new[0], dense[0]
     raise _not_built(backend)
 
 
@@ -110,6 +134,32 @@ def controller_once(
             cast(h_before),
             dtype,
         )
+    if backend == "cuda":
+        from omnitool.backends import cuda_rodas5p
+
+        # The device carries "none" as a flag beside the value: has_acc for
+        # the state, adjusted for h_before. A value behind a cleared flag is
+        # not read, so zero stands in for it.
+        if (h_acc is None) != (err_acc is None):
+            raise ValueError("h_acc and err_acc are both None or both given")
+
+        def one(x: float | None) -> np.ndarray:
+            return np.array([0.0 if x is None else x], dtype=dtype)
+
+        accept, h_new, has_acc, h_acc_out, err_acc_out = cuda_rodas5p.controller_cuda(
+            one(err),
+            one(h),
+            np.array([bool(after_reject)]),
+            np.array([h_before is not None]),
+            one(h_before),
+            np.array([h_acc is not None]),
+            one(h_acc),
+            one(err_acc),
+            dtype,
+        )
+        if not has_acc[0]:
+            return bool(accept[0]), h_new[0], None, None
+        return bool(accept[0]), h_new[0], h_acc_out[0], err_acc_out[0]
     raise _not_built(backend)
 
 
@@ -141,4 +191,9 @@ def factor_solve_once(
             return nan, int(Status.SINGULAR_MATRIX)
         assert x.dtype == dtype, f"numpy.linalg.solve returned {x.dtype}, run dtype {dtype}"
         return x, int(Status.SUCCESS)
+    if backend == "cuda":
+        from omnitool.backends import cuda_rodas5p
+
+        x, status = cuda_rodas5p.factor_solve_cuda(m_cast[None, :, :], r_cast[None, :], dtype)
+        return x[0], int(status[0])
     raise _not_built(backend)

@@ -10,7 +10,9 @@ and likewise the forcing.
 assembly each Rodas5P backend actually performs: on ``cpu`` that is
 :func:`omnitool.reference.rodas5p_numpy.system`, which may not import
 :mod:`omnitool.assembly` (T19), so the host tables and the reference are
-covered separately.
+covered separately. On ``cuda`` it is the kernel's assembly entry point,
+which evaluates the coefficient function and assembles on the device from
+the rendered tables.
 """
 
 from __future__ import annotations
@@ -72,10 +74,14 @@ def _backend_assembly(
         g, _ = D.coeff_numpy(dtype(t), params.astype(dtype))
         assert g.dtype == np.dtype(dtype)
         return rodas5p_numpy.system(system, g)
-    raise NotImplementedError(
-        f"the assembly entry point on backend {backend!r} comes with step 6 of the "
-        "order of work (docs/PHASE1_SPEC.md §11)"
-    )
+    if backend == "cuda":
+        from omnitool.backends import cuda_rodas5p
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # spec §2: the blocks are cast without a warning
+            a, c = cuda_rodas5p.assemble_cuda(D, params[None, :], t, dtype)
+        return a[0], c[0]
+    raise NotImplementedError(f"no assembly entry point on backend {backend!r}")
 
 
 @pytest.mark.parametrize("t", [0.0, 1.3, 4.0])

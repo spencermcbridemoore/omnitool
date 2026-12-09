@@ -2,12 +2,17 @@
 the problem-specific right-hand side (ADR 0004). The device source is plain
 C, compiled only through ``omnitool.backends.nvrtc``.
 
-:func:`render_dopri5` is the whole templater: it writes a prelude (scalar
-type, sizes, status codes, tableau, the ``rhs`` function) and appends
-``dopri5.cu`` unchanged. The compile-time parameters are ``real_t``,
-``N_STATE``, ``N_PARAMS`` and the right-hand-side body (spec §4); the tableau
-is rendered from ``omnitool.tableaus.dopri5`` and the status codes are the
-text of ``status.h``, so neither is typed a second time.
+:func:`render_dopri5` is the whole templater of the DOPRI5 kernel: it writes
+a prelude (scalar type, sizes, status codes, tableau, the ``rhs`` function)
+and appends ``dopri5.cu`` unchanged. The compile-time parameters are
+``real_t``, ``N_STATE``, ``N_PARAMS`` and the right-hand-side body (spec §4);
+the tableau is rendered from ``omnitool.tableaus.dopri5`` and the status
+codes are the text of ``status.h``, so neither is typed a second time.
+
+:func:`render_rodas5p` does the same for ``rodas5p.cu`` (Phase 1 spec §4.1,
+§4.2): its prelude also carries ``N_COEFF``, ``N_OBS``, ``TIME_DEPENDENT``,
+the assembly tables of an ``AffineProblem`` as ``static const`` arrays and
+the ``coeff`` function.
 """
 
 from __future__ import annotations
@@ -18,13 +23,16 @@ from pathlib import Path
 
 import numpy as np
 
+from omnitool.assembly import AssemblyTables
 from omnitool.tableaus import dopri5 as tab
+from omnitool.tableaus import rodas5p as tab_rodas5p
 
-__all__ = ["C_TYPES", "render_dopri5", "step_modes"]
+__all__ = ["C_TYPES", "render_dopri5", "render_rodas5p", "step_modes"]
 
 _KERNEL_DIR = Path(__file__).resolve().parent
 _STATUS_H = _KERNEL_DIR.parent / "status.h"
 _DOPRI5_CU = _KERNEL_DIR / "dopri5.cu"
+_RODAS5P_CU = _KERNEL_DIR / "rodas5p.cu"
 
 C_TYPES: dict[type[np.floating], str] = {np.float32: "float", np.float64: "double"}
 """The C spelling of ``real_t`` for each supported precision."""
@@ -79,3 +87,138 @@ def render_dopri5(rhs_body: str, n_state: int, n_params: int, dtype: type[np.flo
         '#line 1 "dopri5.cu"',
     ]
     return "\n".join(prelude) + "\n" + _read(_DOPRI5_CU)
+
+
+def _real_literal(x: float) -> str:
+    """A finite value as a ``real_t`` constant that reproduces it exactly.
+
+    17 significant digits identify a binary64 value; a value that is exact
+    in binary32 survives the cast to ``float`` unchanged. The decimal point
+    keeps the sign of a negative zero.
+    """
+    text = f"{float(x):.17g}"
+    if "." not in text and "e" not in text:
+        text += ".0"
+    return f"(real_t){text}"
+
+
+def _real_rows(table: np.ndarray) -> list[str]:
+    """The rows of a two-dimensional table as C initialiser lines."""
+    return ["    {" + ", ".join(_real_literal(x) for x in row) + "}," for row in table]
+
+
+def render_rodas5p(
+    coeff_body: str,
+    n_params: int,
+    tables: AssemblyTables,
+    time_dependent: bool,
+    dtype: type[np.floating],
+) -> str:
+    """Return the complete device source of the Rodas5P kernel for one problem.
+
+    ``coeff_body`` is the body of
+    ``void coeff(real_t t, const real_t* p, real_t* g, real_t* dg)``
+    (``AffineProblem.coeff_cuda``); floating constants in it are written
+    ``REAL(0.5)``. With no coefficient functions the body is not rendered,
+    because ``coeff`` is never called (Phase 1 spec §2).
+
+    ``tables`` are the assembly tables of the problem's blocks, as
+    :func:`omnitool.assembly.build_tables` makes them: the pattern in
+    row-major order without repeated entries. They must already be in
+    ``dtype`` (nothing is cast here) and finite, because they are written
+    into the source as constants.
+
+    ``N_OBS`` is rendered as 0: the observables of spec §4.4 come with the
+    driver loop that writes them.
+    """
+    if dtype not in C_TYPES:
+        raise ValueError(f"dtype must be one of {tuple(t.__name__ for t in C_TYPES)}, got {dtype}")
+    n_state = int(tables.n_state)
+    if n_state < 1:
+        raise ValueError(f"n_state must be at least 1, got {n_state}")
+    if n_params < 0:
+        raise ValueError(f"n_params must be non-negative, got {n_params}")
+    values = np.asarray(tables.values)
+    forcing = np.asarray(tables.forcing)
+    rows = np.asarray(tables.rows)
+    cols = np.asarray(tables.cols)
+    if values.ndim != 2 or values.shape[0] < 1:
+        raise ValueError(f"tables.values must have shape (n_coeff + 1, nnz), got {values.shape}")
+    for name, table in (("values", values), ("forcing", forcing)):
+        if table.dtype != np.dtype(dtype):
+            raise ValueError(
+                f"tables.{name} has dtype {table.dtype}, the kernel is {dtype.__name__}"
+            )
+        if not np.all(np.isfinite(table)):
+            raise ValueError(f"tables.{name} must be finite to be rendered into the kernel source")
+    n_coeff = int(values.shape[0]) - 1
+    nnz = int(values.shape[1])
+    for name, index in (("rows", rows), ("cols", cols)):
+        if index.dtype.kind not in "iu" or index.shape != (nnz,):
+            raise ValueError(
+                f"tables.{name} must hold {nnz} integers, got dtype {index.dtype} "
+                f"and shape {index.shape}"
+            )
+    if forcing.shape != (n_coeff + 1, n_state):
+        raise ValueError(
+            f"tables.forcing must have shape ({n_coeff + 1}, {n_state}), got {forcing.shape}"
+        )
+    if nnz:
+        if min(rows.min(), cols.min()) < 0 or max(rows.max(), cols.max()) >= n_state:
+            raise ValueError(f"tables index outside a {n_state} x {n_state} matrix")
+        position = rows.astype(np.int64) * n_state + cols.astype(np.int64)
+        if np.any(np.diff(position) <= 0):
+            raise ValueError(
+                "tables pattern must be in row-major order without repeated entries (spec §4.2)"
+            )
+
+    eps = float(np.finfo(dtype).eps)
+    # A zero-length array is not C: an empty pattern is rendered as one unused entry.
+    slots = max(nnz, 1)
+    if nnz:
+        row_text = ", ".join(str(int(i)) for i in rows)
+        col_text = ", ".join(str(int(j)) for j in cols)
+        value_rows = _real_rows(values)
+    else:
+        row_text = col_text = "0"
+        value_rows = ["    {" + _real_literal(0.0) + "},"] * (n_coeff + 1)
+    prelude = [
+        "/* Generated by omnitool.kernels.render_rodas5p; do not edit. */",
+        f"typedef {C_TYPES[dtype]} real_t;",
+        f"#define N_STATE {n_state}",
+        f"#define N_PARAMS {int(n_params)}",
+        f"#define N_COEFF {n_coeff}",
+        "#define N_OBS 0",
+        f"#define TIME_DEPENDENT {1 if time_dependent else 0}",
+        f"#define REAL_EPS ((real_t){eps:.17g})",
+        f"#define RODAS5P_ORDER {tab_rodas5p.ORDER}",
+        f"#define RODAS5P_ORDER_EMBEDDED {tab_rodas5p.ORDER_EMBEDDED}",
+        "",
+        _read(_STATUS_H).rstrip("\n"),
+        "",
+        tab_rodas5p.render_c().rstrip("\n"),
+        "",
+        "/* Assembly tables (docs/PHASE1_SPEC.md section 4.2): the union pattern in",
+        " * row-major order, [a0; b[0..]] on it, and the forcing [c0; d[0..]]. */",
+        f"#define ASM_NNZ {nnz}",
+        f"static const int ASM_ROW[{slots}] = {{{row_text}}};",
+        f"static const int ASM_COL[{slots}] = {{{col_text}}};",
+        f"static const real_t ASM_VAL[N_COEFF + 1][{slots}] = {{",
+        *value_rows,
+        "};",
+        "static const real_t ASM_FORCE[N_COEFF + 1][N_STATE] = {",
+        *_real_rows(forcing),
+        "};",
+        "",
+    ]
+    prelude.append("#define REAL(x) ((real_t)(x))")
+    if n_coeff > 0:
+        prelude += [
+            "static __device__ void coeff(real_t t, const real_t* p, real_t* g, real_t* dg)",
+            "{",
+            '#line 1 "coeff_body"',
+            coeff_body.strip("\n"),
+            "}",
+        ]
+    prelude += ["", '#line 1 "rodas5p.cu"']
+    return "\n".join(prelude) + "\n" + _read(_RODAS5P_CU)

@@ -65,6 +65,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `numpy.linalg.solve` and does not use the NumPy reference; `TP` and `P3`
   are checked against their exact rational solutions. The `cuda` branch
   comes with the kernel (spec §11 step 6).
+- The Rodas5P kernel, first part (spec §11 step 6): `kernels/rodas5p.cu`
+  with `assemble()`, `lu_factor()`, `lu_solve()`, `step()`, the error norm,
+  `controller()` and `dense()`, its templater
+  `omnitool.kernels.render_rodas5p`, and five test entry points wrapped in
+  `omnitool.backends.cuda_rodas5p`. T12, T13(b), T13(c), T15, T20, T23 and
+  T24 run on `cuda` through them, and `tests/test_kernel_rodas5p.py` covers
+  the templater and the device-array layout. `("cuda", "rodas5p")` is
+  registered, but there is no driver loop yet: `solve_batch` with
+  `method="rodas5p"` on `cuda` still raises `NotImplementedError`.
 
 - The optional extra `omnitool[rydiqule]` (pins `rydiqule==2.1.3`) and the
   extraction half of the RydIQule adapter, `omnitool.adapters.rydiqule`:
