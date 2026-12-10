@@ -3,6 +3,7 @@
 - Status: accepted (ruling of 2026-11-30)
 - Date: 2026-11-30
 - Amends: ADR 0010 (its suspend/resume trigger), ADR 0006 (deferred list)
+- Amended by: ADR 0016 (bounded launches are built; compaction stays open)
 
 ## Context
 

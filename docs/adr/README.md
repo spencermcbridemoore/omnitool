@@ -21,3 +21,4 @@ superseded record keeps its file and gains a "Superseded by" line.
 | [0013](0013-save-time-policy-for-rodas5p.md) | Save-time policy for Rodas5P |
 | [0014](0014-member-chunking.md) | Member chunking; suspend/resume is decided later |
 | [0015](0015-rydiqule-extraction-entry-point.md) | The RydIQule extraction calls `generate_eom`; the `solver=` hook is the test oracle |
+| [0016](0016-bounded-launches.md) | Bounded launches for Rodas5P on `cuda` |

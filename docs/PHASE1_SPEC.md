@@ -2,12 +2,14 @@
 
 - Status: accepted 2026-11-24 (rulings of 2026-11-19 and 2026-11-24);
   amended 2026-11-30 to add member chunking (ADR 0014); corrected and
-  clarified 2026-12-02 after the first implementation (§13)
+  clarified 2026-12-02 after the first implementation (§13); amended
+  2026-12-09 for bounded launches (ADR 0016) and the other points of §14
+  (ruling of 2026-12-09)
 - Governing ADRs: 0001–0003 (scope, precision, verification), 0004–0005
   (backend), 0006 (Phase 1 scope), 0007 (Rodas5P), 0008 (LU), 0009
   (`AffineProblem`), 0010 (scheduling), 0011 (baselines), 0012 (outputs),
   0013 (save-time policy), 0014 (member chunking), 0015 (RydIQule
-  extraction entry point).
+  extraction entry point), 0016 (bounded launches).
 - Owner of numerics and tableau transcription: the main session (see
   `AGENTS.md`); the coder agent implements modules from this document and
   never changes it.
@@ -25,7 +27,8 @@ Phase 1 adds the first implicit path: affine-linear systems
 blocks weighted by per-member scalar coefficients, integrated with the
 L-stable Rosenbrock–Wanner method **Rodas5P** using the exact Jacobian, a
 **dense LU with partial pivoting per member**, **static cost-sorted
-scheduling**, **member chunking**, **on-chip linear observables**, and the
+scheduling**, **member chunking**, **bounded launches**, **on-chip linear
+observables**, and the
 Phase 0 machinery
 (per-member controller, save times, FP32 and FP64, status codes). It adds
 the **RydIQule adapter** as an optional extra and opens with the **cubie and
@@ -33,8 +36,9 @@ modax baselines**. Nothing physics-specific appears in the core.
 
 Out of scope for the first cut (ADR 0006): Radau, sparse or structured LU,
 block-per-member layout, more than 35 states on `cuda`, tabulated
-coefficient functions, an on-chip steady-state solve for `y0`, suspend and
-resume (ADR 0014 leaves that decision for later), mixed precision,
+coefficient functions, an on-chip steady-state solve for `y0`, compaction or
+re-sorting of members between launches (ADR 0016 leaves that decision for
+later), mixed precision,
 per-member tolerances, events, RNG, sensitivities, and running DOPRI5 on an
 `AffineProblem`.
 
@@ -79,6 +83,7 @@ result = omnitool.solve_batch(
     save_mode=None,     # None -> "dense" for dopri5, "clip" for rodas5p (§3.6)
     sort_key=None,      # (n_members,) real, or None (§4.3)
     chunk_size=None,    # members per launch, a multiple of 32, or None (§4.3)
+    max_launch_steps=None,  # attempts per member per launch, or None (§4.3)
     observables=None,   # (n_obs, n_state) real, or None (§4.4)
     save_state=True,    # False needs observables; then result.y is None
     groups=None,        # (n_members,) int in [0, n_groups), needs observables
@@ -101,7 +106,9 @@ every given `t` and member; it raises `ValueError` naming the coefficient
 | `obs`              | `(n_members, n_save, n_obs)`    | `observables @ y`, or `None`          |
 | `obs_grouped`      | `(n_groups, n_save, n_obs)`     | weighted group sums, or `None`        |
 | `lane_utilisation` | float                           | §4.3                                  |
-| `chunk_seconds`    | `(n_chunks,)` float64           | wall time of each chunk's launch, §4.3 |
+| `chunk_seconds`    | `(n_chunks,)` float64           | wall time of each chunk's launches, §4.3 |
+| `chunk_launches`   | `(n_chunks,)` int32             | launches of each chunk, §4.3          |
+| `launch_seconds`   | `(n_launches,)` float64         | wall time of every launch, in order, §4.3 |
 
 For Rodas5P `n_fev` counts evaluations of `A(t) Y + c(t)`.
 
@@ -111,6 +118,10 @@ with `"dopri5"` raises `ValueError`; shapes of `a0, c0, b, d` that disagree
 with `n_state` raise; `n_state > 35` with `backend="cuda"` raises
 `ValueError` naming ADR 0008; `sort_key` containing NaN raises;
 `chunk_size` that is not a positive multiple of 32 raises;
+`max_launch_steps` that is not a positive integer raises, and with
+`"dopri5"` it raises `NotImplementedError`; a non-finite entry of `a0`,
+`c0`, `b` or `d` raises on every backend, because the blocks become
+constants of the kernel source;
 `save_state=False` without `observables` raises; `weights` without
 `groups`, or `groups` without `observables`, raises; with
 `time_dependent=False`, `coeff_numpy` is evaluated at `t0` and `t_end` for
@@ -204,7 +215,9 @@ after_reject, h_before) -> (accept, h_new)` with the state update above,
 on the device and in the reference alike, and it has a test entry point
 (T24). An implementation may return the updated `h_acc` and `err_acc`
 instead of changing them in place, and may take the precision as an
-argument.
+argument. On the device "none" is carried by a flag beside the value, one
+flag for the pair `h_acc`, `err_acc` and one for `h_before`, never by a
+sentinel step size.
 
 `max_steps` counts accepted plus rejected attempts. A member stops with
 `STEP_TOO_SMALL` when `|h| < 16 * eps * max(|t|, 1)`; the floor is tested on
@@ -289,8 +302,13 @@ documentation of `method="rodas5p"`.
 Dense LU with partial pivoting by rows (ADR 0008): at column `k` the pivot
 is the entry of largest magnitude in rows `k..n-1`, the first such row on a
 tie. A pivot that is not finite ends the member with `NON_FINITE`; a pivot
-equal to zero ends it with `SINGULAR_MATRIX`. No scaling, no iterative
-refinement. Each solve is a row permutation, a unit-lower forward
+equal to zero ends it with `SINGULAR_MATRIX`. Magnitudes are compared with
+a strict "greater than", so a NaN is the pivot only when it is the first
+candidate; anywhere else the elimination carries it to a later pivot. A
+matrix that has a non-finite entry and also a zero pivot may therefore end
+`SINGULAR_MATRIX` on the device where `cpu` ends `NON_FINITE`; either is
+accepted for such a matrix. No scaling, no iterative refinement. Each solve
+is a row permutation, a unit-lower forward
 substitution and an upper back substitution. On `cpu`, where LAPACK does
 the factorisation, a non-finite entry of `M` ends the member with
 `NON_FINITE` before the solve and a `LinAlgError` maps to
@@ -324,6 +342,11 @@ As Phase 0: `real_t` is a template parameter, all constants are rendered in
   one dense evaluation, one controller evaluation, one factor-and-solve of
   a given matrix and right-hand side per member, and one assembly of
   `A(t, p)` and `c(t, p)`.
+- With `max_launch_steps` (§4.3, ADR 0016) a member's state crosses launches
+  in device arrays: time, state, next step size, the controller state of
+  §3.4 with its flags, the index of the next save time, the counters and the
+  status. There is one driver loop: a run without a bound uses a bound that
+  cannot be reached, so both do the same arithmetic.
 
 ### 4.2 Assembly
 
@@ -360,7 +383,34 @@ the chunk's loop). Without `chunk_size` there is one chunk. Because
 of 32 as in a single launch, so every per-member result and
 `lane_utilisation` are independent of it. Chunking applies to both methods.
 It cannot make a launch shorter than the serial time of the chunk's slowest
-member.
+member; bounded launches do that.
+
+With `max_launch_steps = K` (ADR 0016) a launch performs at most `K` step
+attempts per member, accepted or rejected; the two evaluations of `hinit`
+are not attempts. A member that has not finished keeps its state on the
+device (§4.1), and the chunk is launched again until every member of it has
+finished; only then are the chunk's outputs downloaded. `max_steps` counts
+a member's attempts over all launches. A finished member's thread returns
+at once in later launches; members are neither compacted nor re-sorted.
+`BatchResult.status` never shows an unfinished member.
+
+`chunk_launches[j]` is the number of launches of chunk `j`. With `a` the
+largest attempt count in the chunk it satisfies
+`max(1, ceil(a / K)) <= chunk_launches[j] <= ceil(a / K) + 1`: a failure
+that is detected before an attempt may be found one launch after the
+member's last attempt. Without `max_launch_steps`, and on `cpu`, it is 1,
+and 0 for a chunk without members. `launch_seconds` holds the wall time of
+every launch of the batch in order, each from just before the launch to
+just after the synchronisation, so its length is the sum of
+`chunk_launches`; `chunk_seconds[j]` runs from just before the chunk's
+first launch to just after its last synchronisation. On `cpu`
+`launch_seconds` equals `chunk_seconds` for the chunks that have members.
+
+Every per-member result, `obs_grouped` and `lane_utilisation` are bitwise
+independent of `max_launch_steps`. It is built for `method="rodas5p"` on
+`cuda`; on `cpu`, which has no launches, the argument is validated and has
+no other effect; `"dopri5"` does not take it. The caller chooses the value;
+nothing is automatic.
 
 ### 4.4 Outputs
 
@@ -483,6 +533,17 @@ thresholds were calibrated on the host; one that fails on `cuda` is reported
 to the spec owner with the measured number and is not loosened by the
 implementer.
 
+On a device backend every test that calls `solve_batch` with
+`method="rodas5p"` passes `max_launch_steps = 256` unless it states another
+value; T16(f) shows that the value cannot change a result. The reason is
+the workstation's display GPU, where every launch must stay under 0.75 s:
+at FP64 the T14 runs of problem D at `(1e-10, 1e-14)` need 504, 3168, 5928,
+8913 and 12173 step attempts for the five shifts, and L with `Delta = 200`
+at `(1e-10, 1e-12)` needs 17517 (measured on `cpu`). One attempt of the
+15-state kernel takes 0.335 ms there in FP64 and 0.033 ms at 3 states
+(measured in step 6), so 256 attempts are about 0.09 s. Tests that pass
+`groups` are parameterised over the backends that implement group sums.
+
 **T10 — Tableau identities** (precision-independent, exact `Fraction`
 arithmetic on the transcribed decimals). Convert to the standard form:
 `Γ = (I/γ − C)^{-1}`, `α = a Γ`, `β = α + Γ`, `m = (a[8,1..7], 1)`,
@@ -604,6 +665,20 @@ observables, groups and weights of T22, solved with `chunk_size` `None`,
 positive. `chunk_size = 48` and `chunk_size = 0` raise `ValueError`. Phase
 0's L batch of T6 with `method="dopri5"` and `chunk_size = 32` is bitwise
 equal to the same batch without chunking.
+(f) Bounded launches. The D batch of (a) with `sort_key = shift` and the
+observables of T22, at both precisions, solved with `max_launch_steps`
+`None`, 1000, 64 and 7, each with `chunk_size` `None` and 32: every
+per-member output and `lane_utilisation` are bitwise equal across the eight
+runs, and so is `obs_grouped` with the groups and weights of T22 on a
+backend that has group sums. In each run
+`len(launch_seconds) == sum(chunk_launches)`, every entry of
+`launch_seconds` is finite and positive, and `chunk_launches[j]` lies in
+`[max(1, ceil(a_j / K)), ceil(a_j / K) + 1]` with `a_j` the largest attempt
+count in chunk `j`; it is exactly 1 with `None`, and on `cpu` with any
+value. (The unbounded run of this batch is the longest launch any test
+makes on a device: 404 attempts at FP64, measured on `cpu`, predicted at
+0.14 s on the workstation.) `max_launch_steps` of 0, −1, 2.5 or `True` raises
+`ValueError`; with `method="dopri5"` it raises `NotImplementedError`.
 
 **T17 — Step, evaluation and factorisation counts** (FP64 `(1e-7, 1e-9)`;
 FP32 `(1e-4, 1e-6)`). Attempts are `n_accepted + n_rejected`:
@@ -641,7 +716,9 @@ catches all seven. The margin was calibrated on one platform.)
 
 **T18 — Status codes.** L `Delta = 200` with `max_steps = 100` returns
 `MAX_STEPS` with `n_accepted + n_rejected == 100` and NaN from the first
-unreached save time. A member with `y0 = NaN` returns `NON_FINITE` after at
+unreached save time; the same holds with `max_launch_steps = 30`, because
+attempts are counted over launches. A member with `y0 = NaN` returns
+`NON_FINITE` after at
 most one attempt. A member with a NaN parameter returns `NON_FINITE`. The
 one-state problem `a0 = [[v]]`, `n_coeff = 0`, with `fixed_step = 0.5` and
 `v = 1 / (0.5 * γ)` computed in the run's precision, returns
@@ -667,8 +744,12 @@ the first `cuda` run.)
 on `cpu` this exercises `numpy.linalg.solve`). For every matrix `M` and
 right-hand side `r` of §7: `max|M x − r| <= 2 n eps (norm_inf(M) max|x| +
 max|r|)`, evaluated in float64 (measured at most 0.12 of
-`n eps (...)`). `TP` and `P3` in particular return the exact solution to
-`4 eps`; an implementation without pivoting returns `x_1 = 0` on `TP`. The
+`n eps (...)`). The residual is that of the system the solver received:
+`M` and `r` as cast to the run's precision. `TP` and `P3` in particular
+return the exact solution to `4 eps`, that is
+`max|x − x_exact| <= 4 eps max|x_exact|` with `x_exact` the exact rational
+solution of that system; an implementation without pivoting returns
+`x_1 = 0` on `TP`. The
 matrices `[[1, 2], [2, 4]]` and the 3 × 3 zero matrix report a zero pivot.
 
 **T21 — Coefficient check.** `check_coefficients` passes on S1, Q, PR and D
@@ -787,11 +868,15 @@ the method, save mode, whether a sort key was used, `lane_utilisation` and
 the totals of `n_lu` and `n_solve`. The CPU baselines are the `cpu` backend
 (capped, as in Phase 0) and SciPy Radau with the analytic Jacobian over the
 same members at matched achieved accuracy. Every launch on the workstation
-stays under the display watchdog: the script chooses `chunk_size` by
-doubling from 1024 while twice the last measured chunk time is below
-0.75 s (the margin the LU spike used), records `chunk_size`, the number of
-chunks and the longest and total chunk time in the manifest, and reports
-kernel time as the sum over chunks. A configuration whose 1024-member chunk
+stays under 0.75 s (the margin the LU spike used; the display watchdog is
+2 s). The script sets `max_launch_steps` first: it times one launch of a
+1024-member chunk bounded to 16 attempts and takes the largest power of two
+`K` whose predicted launch, `K / 16` times that, stays under 0.25 s. It
+then chooses `chunk_size` by doubling from 1024 while twice the longest
+launch of the last chunk size is below 0.75 s. The manifest records
+`max_launch_steps`, `chunk_size`, the numbers of chunks and launches, and
+the longest and the total launch time; kernel time is the sum of
+`launch_seconds`. A configuration whose 1024-member launch of 16 attempts
 already exceeds the margin is recorded as not run on this GPU.
 
 **`benchmarks/bench_rydiqule_doppler.py`** runs the 561-class problem and
@@ -811,8 +896,9 @@ none leaves the repository before the Newton H100 runs exist.
    `check_coefficients`, the NumPy reference and
    the test problems; T11–T18 and T21–T24 on `cpu`.
 5. The LU spike of ADR 0008 on the 4090.
-6. `rodas5p.cu` and the `cuda` path; T10–T24 on `cuda`.
-7. Group sums on the device.
+6. `rodas5p.cu` and the `cuda` path, with bounded launches; T10–T24 on
+   `cuda`, except the group-sum assertions of T16(e), T16(f) and T22.
+7. Group sums on the device, and those assertions on `cuda`.
 8. `bench_rodas5p.py` and its manifests.
 9. The rest of the adapter (AD3, AD4), `bench_rydiqule_doppler.py`, the
    Radau gate, and the two upstream issue drafts under `docs/upstream/`.
@@ -855,3 +941,29 @@ the FP64 `cpu` margin; T19 compares PR with `lambda = 1e5` in `"dense"`
 mode at `t_end` only; T24 is new (its row l, the acceptance boundary, was
 added on 2026-12-04) and needs the reference to expose its
 controller.
+
+## 14. Amendment of 2026-12-09
+
+Proposed by the main session after the first part of step 6 (the kernel's
+building blocks, commit `3e70bdd`) and accepted by the spec owner on
+2026-12-09. No threshold changed.
+
+**Bounded launches (ADR 0016; ruling of 2026-12-04).** New: the argument
+`max_launch_steps` and the result fields `chunk_launches` and
+`launch_seconds` (§2); the member state that crosses launches (§4.1); the
+launch semantics (§4.3); the fixed budget of the device tests, with the
+attempt counts and the time per attempt behind it (§8); T16(f); one
+sentence in T18; the benchmark's choice of the budget (§10). Out of scope
+now reads "compaction or re-sorting" where it read "suspend and resume"
+(§1).
+
+**Clarified from the first part of step 6**, because the kernel had to
+choose: on the device "none" in the controller is a flag, not a sentinel
+(§3.4); how a NaN meets the pivot search, and the one case where the
+backends may report different codes (§3.8); T20's residual and its "exact
+solution" are those of the system as cast to the run's precision (T20).
+
+**Changed, which the code has yet to follow:** a non-finite entry of a
+block raises `ValueError` on every backend (§2; `cpu` accepts it today);
+tests that pass `groups` are parameterised over the backends that have
+group sums, so that step 6 can finish before step 7 (§8, §11).

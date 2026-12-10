@@ -90,6 +90,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Phase 1 spec amended for bounded launches (ADR 0016, spec §14): a new
+  `solve_batch` argument `max_launch_steps` caps the step attempts of one
+  launch, with member state kept on the device between launches, because
+  the spec's own FP64 test runs need up to 12173 attempts in one launch and
+  the workstation's display GPU allows 0.75 s. New result fields
+  `chunk_launches` and `launch_seconds`, test T16(f), and three
+  clarifications from the first part of the kernel. Not implemented yet.
 - Phase 1 spec corrected and clarified after the first implementation
   (spec §13): a few quoted measurements fixed with no threshold changed;
   the details the implementation had to assume are written down for the
