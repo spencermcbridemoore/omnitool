@@ -3,9 +3,10 @@
 Phase 0 spec §2 defines the contract for a :class:`~omnitool.problem.Problem`
 integrated by DOPRI5; Phase 1 spec §2 adds the
 :class:`~omnitool.problem.AffineProblem` integrated by Rodas5P, and §4.3-§4.4
-the launch order, chunking, observables and group sums. The host loop over
-chunks lives here, above the backends: a backend entry point solves one chunk
-and returns a :class:`omnitool.backends.ChunkResult`.
+the launch order, chunking, bounded launches, observables and group sums. The
+host loop over chunks lives here, above the backends: a backend entry point
+solves one chunk, in as many launches as it needs, and returns a
+:class:`omnitool.backends.ChunkResult`.
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ def _is_real(arr: np.ndarray) -> bool:
     return arr.dtype.kind in "fiu"
 
 
-def _check_affine_blocks(problem: AffineProblem) -> None:
+def _check_affine_blocks(problem: AffineProblem, dtype: type[np.floating]) -> None:
     n = problem.n_state
     a0_shape = np.shape(problem.a0)
     c0_shape = np.shape(problem.c0)
@@ -72,6 +73,18 @@ def _check_affine_blocks(problem: AffineProblem) -> None:
         raise ValueError(f"d must have shape (n_coeff, {n}), got {d_shape}")
     if d_shape[0] != b_shape[0]:
         raise ValueError(f"b and d must have the same n_coeff, got {b_shape[0]} and {d_shape[0]}")
+    # The blocks become constants of the kernel source in the run's precision
+    # (Phase 1 spec §2), so it is the cast values that must be finite: a float64
+    # entry beyond the range of float32 is an infinity there. The cast itself is
+    # silent, as the spec says of the blocks.
+    for name in ("a0", "c0", "b", "d"):
+        with np.errstate(over="ignore"):
+            cast = np.asarray(getattr(problem, name), dtype=np.float64).astype(dtype)
+        if not np.all(np.isfinite(cast)):
+            raise ValueError(
+                f"{name} must be finite as {dtype.__name__}: the blocks become constants "
+                "of the kernel source"
+            )
 
 
 def _check_time_independent(
@@ -107,6 +120,7 @@ def solve_batch(
     save_mode: str | None = None,
     sort_key: np.ndarray | None = None,
     chunk_size: int | None = None,
+    max_launch_steps: int | None = None,
     observables: np.ndarray | None = None,
     save_state: bool = True,
     groups: np.ndarray | None = None,
@@ -124,9 +138,15 @@ def solve_batch(
     ``sort_key`` sets the launch order (a stable argsort, ADR 0010) and
     ``chunk_size``, a positive multiple of 32, splits it into consecutive
     launches (ADR 0014); neither changes any per-member result, which is
-    always returned in the caller's member order. ``observables``,
-    ``save_state=False``, ``groups`` and ``weights`` (ADR 0012) are
-    available for Rodas5P only.
+    always returned in the caller's member order. ``max_launch_steps``, a
+    positive integer, bounds the step attempts a member makes in one launch
+    (ADR 0016): a chunk is then launched again, its members' state kept on
+    the device, until every member has finished. A launch lasts as long as
+    its slowest member, so this is what keeps a launch short; it changes no
+    result either. It is built for Rodas5P on ``cuda``, has no effect on
+    ``cpu``, and DOPRI5 does not take it. The caller chooses the value.
+    ``observables``, ``save_state=False``, ``groups`` and ``weights`` (ADR
+    0012) are available for Rodas5P only.
 
     Two things a ``SUCCESS`` from ``method="rodas5p"`` does not promise
     (``docs/PHASE1_SPEC.md`` §3.6 and §3.7):
@@ -210,7 +230,7 @@ def solve_batch(
     n_state = problem.n_state
 
     if isinstance(problem, AffineProblem):
-        _check_affine_blocks(problem)
+        _check_affine_blocks(problem, dtype)
         if backend == "cuda" and n_state > CUDA_MAX_STATES:
             raise ValueError(
                 f"n_state={n_state} exceeds {CUDA_MAX_STATES} on the cuda backend "
@@ -238,6 +258,13 @@ def solve_batch(
             f"chunk_size must be a positive multiple of {scheduling.WARP_SIZE}, got {chunk_size!r}"
         )
     chunk = None if chunk_size is None else int(chunk_size)
+    if max_launch_steps is not None and (
+        isinstance(max_launch_steps, bool)
+        or not isinstance(max_launch_steps, int | np.integer)
+        or max_launch_steps <= 0
+    ):
+        raise ValueError(f"max_launch_steps must be a positive integer, got {max_launch_steps!r}")
+    launch_steps = None if max_launch_steps is None else int(max_launch_steps)
 
     # Outputs (Phase 1 spec §4.4, ADR 0012).
     obs_arr: np.ndarray | None = None
@@ -285,6 +312,10 @@ def solve_batch(
             "observables, save_state=False, groups and weights are implemented for "
             "method='rodas5p' only in Phase 1"
         )
+    if method == "dopri5" and launch_steps is not None:
+        raise NotImplementedError(
+            "max_launch_steps is implemented for method='rodas5p' only (ADR 0016)"
+        )
 
     y0_c = _cast_checked("y0", y0_arr, dtype)
     params_c = _cast_checked("params", params_arr, dtype)
@@ -292,8 +323,16 @@ def solve_batch(
     obs_c = None if obs_arr is None else _cast_checked("observables", obs_arr, dtype)
     weights_c = None if weights_arr is None else _cast_checked("weights", weights_arr, dtype)
 
-    # Last: may raise NotImplementedError for a method a backend does not have yet.
+    # Last: may raise NotImplementedError for a method, or for group sums, that a
+    # backend does not have yet; nothing has been launched by then.
     run = backends.get(backend, method)
+    group_sums = None if groups_arr is None else backends.get_group_sums(backend)
+    # Only an entry point with launches to bound takes the bound (ADR 0016).
+    bounded = (
+        {"max_launch_steps": launch_steps}
+        if backends.has_bounded_launches(backend, method)
+        else {}
+    )
 
     n_save = t_save_c.shape[0]
     y = np.empty((n_members, n_save, n_state), dtype=dtype) if save_state else None
@@ -309,6 +348,8 @@ def solve_batch(
     order = scheduling.launch_order(sort_key_arr, n_members)
     chunks = scheduling.split_chunks(order, chunk)
     chunk_seconds = np.empty(len(chunks), dtype=np.float64)
+    chunk_launches = np.empty(len(chunks), dtype=np.int32)
+    launch_seconds: list[float] = []
     for j, idx in enumerate(chunks):
         if method == "dopri5":
             res = run(
@@ -318,7 +359,7 @@ def solve_batch(
         else:
             res = run(
                 problem, y0_c[idx], params_c[idx], t0, t_end, t_save_c, rtol, atol, dtype,
-                max_steps, h0, fixed_step, save_mode, obs_c, save_state,
+                max_steps, h0, fixed_step, save_mode, obs_c, save_state, **bounded,
             )  # fmt: skip
         if y is not None:
             assert res.y is not None
@@ -334,6 +375,12 @@ def solve_batch(
         n_lu[idx] = res.n_lu
         n_solve[idx] = res.n_solve
         chunk_seconds[j] = res.seconds
+        # One launch per chunk unless the entry point says otherwise; none without members.
+        launches = res.launch_seconds
+        if launches is None:
+            launches = (res.seconds,) if idx.shape[0] > 0 else ()
+        chunk_launches[j] = len(launches)
+        launch_seconds.extend(launches)
 
     attempts = n_accepted.astype(np.int64) + n_rejected.astype(np.int64)
     utilisation = scheduling.lane_utilisation(attempts[order])
@@ -341,8 +388,8 @@ def solve_batch(
     obs_grouped = None
     if groups_arr is not None:
         assert obs is not None
+        assert group_sums is not None
         w = np.ones(n_members, dtype=dtype) if weights_c is None else weights_c
-        group_sums = backends.get_group_sums(backend)
         obs_grouped = group_sums(obs, groups_arr, w, n_groups)
 
     return BatchResult(
@@ -358,4 +405,6 @@ def solve_batch(
         obs_grouped=obs_grouped,
         lane_utilisation=utilisation,
         chunk_seconds=chunk_seconds,
+        chunk_launches=chunk_launches,
+        launch_seconds=np.array(launch_seconds, dtype=np.float64),
     )

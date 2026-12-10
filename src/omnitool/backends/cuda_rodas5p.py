@@ -5,17 +5,20 @@ compiled only through :func:`omnitool.backends.nvrtc.compile_module` (ADR
 0004). Device arrays are member-fastest, as in :mod:`omnitool.backends.cuda`,
 whose launch configuration and device helpers this module shares.
 
-What exists is the first part of step 6 of the spec's order of work: the
-kernel's building blocks and thin wrappers over its five test entry points
-(spec §4.1): :func:`assemble_cuda`, :func:`factor_solve_cuda`,
-:func:`step_cuda`, :func:`dense_cuda` and :func:`controller_cuda`. The driver
-loop is the second part, so the chunk entry point
-:func:`solve_rodas5p_cuda` is registered and raises ``NotImplementedError``.
+:func:`solve_rodas5p_cuda` solves one chunk of members and returns a
+:class:`omnitool.backends.ChunkResult`. With ``max_launch_steps`` it launches
+the chunk again and again, each launch bounded to that many step attempts
+per member, while the members' state stays in device arrays (spec §4.3, ADR
+0016); without it the chunk is one launch of the same kernel with a bound
+that cannot be reached.
 
-The wrappers are test entry points: unlike ``solve_batch`` they cast their
-inputs to ``dtype`` without checking for loss. They do check every shape the
-kernel indexes by, before anything reaches the device. Each launch is one
-step, one solve or one evaluation per member.
+Besides it there are thin wrappers over the kernel's five test entry points
+(spec §4.1): :func:`assemble_cuda`, :func:`factor_solve_cuda`,
+:func:`step_cuda`, :func:`dense_cuda` and :func:`controller_cuda`. Unlike
+``solve_batch`` they cast their inputs to ``dtype`` without checking for
+loss. They do check every shape the kernel indexes by, before anything
+reaches the device. Each of their launches is one step, one solve or one
+evaluation per member.
 
 CuPy is imported lazily so the package imports without it.
 """
@@ -23,6 +26,7 @@ CuPy is imported lazily so the package imports without it.
 from __future__ import annotations
 
 import hashlib
+import time
 from typing import Any
 
 import numpy as np
@@ -44,7 +48,15 @@ __all__ = [
     "step_cuda",
 ]
 
-# (digest of the problem and precision, device id) -> loaded cupy.RawModule
+_INT32_MAX = 2**31 - 1
+# n_fev = 2 + 8 * (accepted + rejected) is an int32 on the device and in BatchResult.
+_MAX_STEPS_LIMIT = (_INT32_MAX - 2) // 8
+# The member index is an int; the last block is padded to THREADS_PER_BLOCK threads.
+_MAX_MEMBERS = _INT32_MAX - THREADS_PER_BLOCK
+# "No bound" is a bound that max_steps keeps out of reach (spec §4.1).
+_NO_LAUNCH_BOUND = _INT32_MAX
+
+# (digest of the problem, observables and precision, device id) -> loaded cupy.RawModule
 _MODULES: dict[tuple[str, int], Any] = {}
 
 
@@ -64,17 +76,171 @@ def solve_rodas5p_cuda(
     save_mode: str,
     observables: np.ndarray | None,
     save_state: bool,
+    max_launch_steps: int | None = None,
 ) -> ChunkResult:
-    """The chunk entry point of Rodas5P on ``cuda``: not built yet.
+    """Rodas5P on one chunk of members of an ``AffineProblem`` (Phase 1 spec §3, §4).
 
-    The kernel has its building blocks and test entry points; the driver loop
-    that this function will launch is part 2 of step 6 of the order of work
-    (``docs/PHASE1_SPEC.md`` §11).
+    The chunk is launched until every member has finished: once without
+    ``max_launch_steps``, otherwise with each launch bounded to that many
+    step attempts per member (spec §4.3, ADR 0016). Between launches the
+    members' state stays on the device; the outputs are downloaded after the
+    last one. ``launch_seconds`` of the result holds the wall time of every
+    launch, from just before it to just after the stream synchronisation,
+    and ``seconds`` runs from just before the first launch, after the uploads
+    and allocations have been synchronised, to just after the last
+    synchronisation. A chunk without members launches nothing and touches
+    neither CuPy nor the device.
+
+    ``y0``, ``params`` and ``observables`` are already in ``dtype``; the
+    shared blocks are cast to it here, without a warning (spec §2).
     """
-    raise NotImplementedError(
-        "method 'rodas5p' on backend 'cuda' is not implemented yet: rodas5p.cu has its "
-        "building blocks and test entry points, and the driver loop behind solve_batch is "
-        "part 2 of step 6 of the order of work (docs/PHASE1_SPEC.md §11)"
+    n_members = _check_batch(problem, params, y0)
+    n_save = t_save.shape[0]
+    n_state = problem.n_state
+    n_obs = 0 if observables is None else int(observables.shape[0])
+    if max_steps > _MAX_STEPS_LIMIT:
+        raise ValueError(
+            f"max_steps={max_steps} exceeds {_MAX_STEPS_LIMIT} on the cuda backend: "
+            "n_fev is an int32 counter"
+        )
+    if n_members > _MAX_MEMBERS:
+        raise ValueError(f"n_members={n_members} exceeds {_MAX_MEMBERS} on the cuda backend")
+    bound = _NO_LAUNCH_BOUND if max_launch_steps is None else min(max_launch_steps, _INT32_MAX)
+    if bound < 1:
+        raise ValueError(f"max_launch_steps must be a positive integer, got {max_launch_steps!r}")
+    if n_members == 0:
+        none = np.zeros(0, dtype=np.int32)
+        return ChunkResult(
+            y=np.empty((0, n_save, n_state), dtype=dtype) if save_state else None,
+            obs=None if observables is None else np.empty((0, n_save, n_obs), dtype=dtype),
+            status=none,
+            n_accepted=none.copy(),
+            n_rejected=none.copy(),
+            n_fev=none.copy(),
+            h_last=np.zeros(0, dtype=dtype),
+            n_lu=none.copy(),
+            n_solve=none.copy(),
+            seconds=0.0,
+            launch_seconds=(),
+        )
+
+    cp = _cupy()
+    kernel = _module(problem, dtype, observables).get_function("rodas5p_solve")
+    modes = kernels.rodas5p_modes()
+    if fixed_step is not None:
+        step_mode, h_given = modes["STEP_FIXED"], fixed_step
+    elif h0 is not None:
+        step_mode, h_given = modes["STEP_H0"], h0
+    else:
+        step_mode, h_given = modes["STEP_AUTO"], 0.0
+    save_code = {"clip": modes["SAVE_CLIP"], "dense": modes["SAVE_DENSE"]}[save_mode]
+
+    # The state array: y0 now, the members' state after every launch (spec §4.1).
+    y_d = _to_device(y0, dtype)
+    params_d = _to_device(params, dtype)
+    t_save_d = cp.asarray(np.ascontiguousarray(t_save, dtype=dtype))
+    t_d = cp.zeros(n_members, dtype=dtype)
+    h_d = cp.zeros(n_members, dtype=dtype)
+    h_acc_d = cp.zeros(n_members, dtype=dtype)
+    err_acc_d = cp.zeros(n_members, dtype=dtype)
+    h_last_d = cp.zeros(n_members, dtype=dtype)
+    flags_d = cp.zeros(n_members, dtype=np.int32)
+    save_idx_d = cp.zeros(n_members, dtype=np.int32)
+    not_run = int(Status.NOT_RUN)
+    status_d = cp.full(n_members, not_run, dtype=np.int32)
+    n_accepted_d = cp.zeros(n_members, dtype=np.int32)
+    n_rejected_d = cp.zeros(n_members, dtype=np.int32)
+    n_fev_d = cp.zeros(n_members, dtype=np.int32)
+    n_lu_d = cp.zeros(n_members, dtype=np.int32)
+    n_solve_d = cp.zeros(n_members, dtype=np.int32)
+    # NaN everywhere; the kernel writes only the save times a member reaches.
+    # An output that is not wanted is one unread, unwritten element (spec §4.4).
+    out_d = (
+        cp.full((n_save, n_state, n_members), cp.nan, dtype=dtype)
+        if save_state
+        else cp.zeros(1, dtype=dtype)
+    )
+    obs_d = (
+        cp.full((n_save, n_obs, n_members), cp.nan, dtype=dtype)
+        if n_obs
+        else cp.zeros(1, dtype=dtype)
+    )
+
+    def launch(resume: int) -> None:
+        kernel(
+            _grid(n_members),
+            (THREADS_PER_BLOCK,),
+            (
+                np.int32(n_members),
+                np.int32(n_save),
+                np.int32(resume),
+                np.int32(bound),
+                dtype(t0),
+                dtype(t_end),
+                t_save_d,
+                dtype(rtol),
+                dtype(atol),
+                np.int32(max_steps),
+                np.int32(step_mode),
+                dtype(h_given),
+                np.int32(save_code),
+                np.int32(1 if save_state else 0),
+                params_d,
+                y_d,
+                t_d,
+                h_d,
+                h_acc_d,
+                err_acc_d,
+                flags_d,
+                save_idx_d,
+                status_d,
+                n_accepted_d,
+                n_rejected_d,
+                n_fev_d,
+                n_lu_d,
+                n_solve_d,
+                h_last_d,
+                out_d,
+                obs_d,
+            ),
+        )
+
+    # Every unfinished member makes at least one attempt per launch, or finishes.
+    launch_limit = max_steps // bound + 2
+    launch_seconds: list[float] = []
+    # Uploads and allocations finish before the chunk's timer starts (spec §4.3).
+    stream = cp.cuda.get_current_stream()
+    stream.synchronize()
+    chunk_start = time.perf_counter()
+    chunk_end = chunk_start
+    resume = 0
+    while True:
+        start = time.perf_counter()
+        launch(resume)
+        stream.synchronize()
+        chunk_end = time.perf_counter()
+        launch_seconds.append(chunk_end - start)
+        resume = 1
+        if not bool(cp.any(status_d == not_run)):  # the status read of ADR 0016
+            break
+        if len(launch_seconds) >= launch_limit:
+            raise RuntimeError(
+                f"members are still unfinished after {len(launch_seconds)} launches of "
+                f"{bound} attempts with max_steps={max_steps}: the kernel made no progress"
+            )
+
+    return ChunkResult(
+        y=np.ascontiguousarray(cp.asnumpy(out_d).transpose(2, 0, 1)) if save_state else None,
+        obs=np.ascontiguousarray(cp.asnumpy(obs_d).transpose(2, 0, 1)) if n_obs else None,
+        status=cp.asnumpy(status_d),
+        n_accepted=cp.asnumpy(n_accepted_d),
+        n_rejected=cp.asnumpy(n_rejected_d),
+        n_fev=cp.asnumpy(n_fev_d),
+        h_last=cp.asnumpy(h_last_d),
+        n_lu=cp.asnumpy(n_lu_d),
+        n_solve=cp.asnumpy(n_solve_d),
+        seconds=chunk_end - chunk_start,
+        launch_seconds=tuple(launch_seconds),
     )
 
 
@@ -102,15 +268,21 @@ def _blank_problem(n_state: int) -> AffineProblem:
     )
 
 
-def _module(problem: AffineProblem, dtype: type[np.floating]) -> Any:
+def _module(
+    problem: AffineProblem, dtype: type[np.floating], observables: np.ndarray | None = None
+) -> Any:
     """The compiled kernel module for ``problem`` at ``dtype`` on the current device.
 
     The shared blocks are cast to ``dtype`` here, without a warning (spec §2).
+    ``observables``, already in ``dtype``, is rendered into the source (spec
+    §4.4), so each ``W`` is a module of its own.
     """
     _check_problem(problem)
     cp = _cupy()
+    obs = None if observables is None else np.ascontiguousarray(observables, dtype=dtype)
     digest = hashlib.sha256()
     for part in (
+        b"" if obs is None else repr(obs.shape).encode() + obs.tobytes(),
         problem.coeff_cuda.encode(),
         repr((problem.n_state, problem.n_params, bool(problem.time_dependent))).encode(),
         repr(np.shape(problem.b)).encode(),
@@ -127,7 +299,7 @@ def _module(problem: AffineProblem, dtype: type[np.floating]) -> Any:
     if mod is None:
         tables = assembly.build_tables(problem.a0, problem.b, problem.c0, problem.d, dtype)
         source = kernels.render_rodas5p(
-            problem.coeff_cuda, problem.n_params, tables, problem.time_dependent, dtype
+            problem.coeff_cuda, problem.n_params, tables, problem.time_dependent, dtype, obs
         )
         name = f"rodas5p_{problem.name}_{kernels.C_TYPES[dtype]}"
         mod = nvrtc.compile_module(source, "".join(c if c.isalnum() else "_" for c in name))

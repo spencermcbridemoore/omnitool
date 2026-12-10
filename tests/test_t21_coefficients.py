@@ -106,7 +106,7 @@ def test_time_dependent_false_on_s1_raises(backend_name: str, precision_name: st
     """T21, third part: ``g`` of S1 differs between ``t0`` and ``t_end``."""
     frozen = dataclasses.replace(pa.S1.problem, time_dependent=False)
     with pytest.raises(ValueError, match="time_dependent=False"):
-        omnitool.solve_batch(
+        pa.solve_rodas5p(
             frozen,
             pa.S1.y0[None, :],
             pa.S1.params[None, :],

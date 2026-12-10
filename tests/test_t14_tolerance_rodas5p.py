@@ -56,7 +56,7 @@ def _run(
     save_mode: str,
 ) -> omnitool.BatchResult:
     dtype = DTYPES[precision]
-    return omnitool.solve_batch(
+    return pa.solve_rodas5p(
         problem,
         y0.astype(dtype),
         params.astype(dtype),

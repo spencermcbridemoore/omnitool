@@ -30,6 +30,7 @@ from omnitool.tableaus.rodas5p import GAMMA as RODAS5P_GAMMA
 
 __all__ = [
     "ALL_CASES",
+    "DEVICE_LAUNCH_STEPS",
     "D_CASES",
     "D_SHIFTS",
     "L_BY_DELTA",
@@ -51,6 +52,7 @@ __all__ = [
     "reference_on_grid",
     "save_grid",
     "solve_affine",
+    "solve_rodas5p",
 ]
 
 Reference = Callable[[np.ndarray], np.ndarray]
@@ -562,6 +564,34 @@ def batch(cases: tuple[AffineCase, ...] | list[AffineCase]) -> tuple[np.ndarray,
     return y0, params
 
 
+DEVICE_LAUNCH_STEPS = 256
+"""``max_launch_steps`` of every Rodas5P solve on a device backend, unless a test
+states another value (``docs/PHASE1_SPEC.md`` §8): the workstation's GPU drives
+the display, and 256 step attempts of the 15-state kernel are about 0.09 s there
+in FP64. T16(f) shows that the value cannot change a result."""
+
+
+def solve_rodas5p(
+    problem: AffineProblem,
+    y0: np.ndarray,
+    params: np.ndarray,
+    *,
+    backend: str,
+    **kwargs,
+) -> BatchResult:
+    """``omnitool.solve_batch`` for a Rodas5P test, with the device tests' launch budget.
+
+    On a device backend ``max_launch_steps`` defaults to
+    :data:`DEVICE_LAUNCH_STEPS`; a test that states a value, ``None``
+    included, passes it and is obeyed. On ``cpu`` nothing is added. Every
+    test that solves an ``AffineProblem`` on a backend fixture goes through
+    this function.
+    """
+    if backend != "cpu":
+        kwargs.setdefault("max_launch_steps", DEVICE_LAUNCH_STEPS)
+    return omnitool.solve_batch(problem, y0, params, backend=backend, **kwargs)
+
+
 def solve_affine(
     backend: str,
     case: AffineCase,
@@ -573,7 +603,7 @@ def solve_affine(
     """Run one member of ``case`` on ``backend``."""
     if t_save is None:
         t_save = save_grid(case)
-    return omnitool.solve_batch(
+    return solve_rodas5p(
         case.problem,
         case.y0[None, :],
         case.params.reshape(1, case.problem.n_params),

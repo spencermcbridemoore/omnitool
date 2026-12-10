@@ -1,7 +1,7 @@
 /* Rodas5P on an affine-linear system y' = A(t, p) y + c(t, p), one thread per
  * member (docs/PHASE1_SPEC.md sections 3-4): the building blocks of the
- * kernel and their test entry points. The driver loop is not in this file yet
- * (step 6 of the spec's order of work, second part).
+ * kernel, the driver that integrates a member in one launch or in several
+ * bounded ones (ADR 0016), and the test entry points of the building blocks.
  *
  * Plain C apart from the CUDA qualifiers. This file is a template body: the
  * Python templater (omnitool.kernels.render_rodas5p) puts a generated prelude
@@ -11,7 +11,7 @@
  *   #define N_STATE        <number of state components>
  *   #define N_PARAMS       <number of parameters per member, may be 0>
  *   #define N_COEFF        <number of coefficient functions, may be 0>
- *   #define N_OBS          0   (the observables come with the driver loop)
+ *   #define N_OBS          <number of observables, may be 0>
  *   #define TIME_DEPENDENT <1 when the coefficients depend on t, else 0>
  *   #define REAL_EPS       <machine epsilon of real_t>
  *   #define REAL(x)        ((real_t)(x))   a floating constant in real_t
@@ -27,6 +27,8 @@
  *                                [a0; b[0..]] on it and the forcing
  *                                [c0; d[0..]]; with ASM_NNZ == 0 the first
  *                                three have one unused entry)
+ *   OBS_W                        (the observables W of spec section 4.4,
+ *                                [N_OBS][N_STATE]; only when N_OBS > 0)
  *   static __device__ void coeff(real_t t, const real_t* p, real_t* g,
  *                                real_t* dg) { <problem body> }
  *                                (only when N_COEFF > 0)
@@ -39,7 +41,9 @@
  * Written from docs/PHASE1_SPEC.md and Hairer & Wanner, "Solving ODEs II"
  * (the transformed Rosenbrock form of eq. IV.7.25, the predictive controller
  * of section IV.8); the LU is the textbook row-pivoted elimination that spec
- * section 3.8 describes. It shares the tableau and nothing else with
+ * section 3.8 describes; the initial step is Phase 0's hinit (Hairer, Norsett
+ * & Wanner, "Solving ODEs I", section II.4) and the driver has the shape of
+ * dopri5.cu. It shares the tableau and nothing else with
  * omnitool/reference/rodas5p_numpy.py, and was written without reading it.
  *
  * Device arrays are member-fastest: element (i, m) of an [n_i, n_members]
@@ -61,7 +65,37 @@
 #define CTRL_FAC_MAX       REAL(5)
 #define CTRL_ERR_ACC_FLOOR REAL(1e-2)
 
+/* |h| < STEP_FLOOR_EPS * eps * max(|t|, 1) stops with STEP_TOO_SMALL (spec
+ * section 3.4); an automatic first step is at least FIRST_STEP_FLOORS such
+ * floors (section 3.5). */
+#define STEP_FLOOR_EPS    REAL(16)
+#define FIRST_STEP_FLOORS REAL(100)
+/* A step is adjusted to a save time, or to t_end, once t + STEP_STRETCH h
+ * reaches it (spec section 3.6). */
+#define STEP_STRETCH REAL(1.01)
+
+/* hinit (Phase 0 spec section 3; HNW I, section II.4, eq. 4.14). */
+#define HINIT_TINY_NORM REAL(1e-10)
+#define HINIT_TINY_STEP REAL(1e-6)
+#define HINIT_FRACTION  REAL(0.01)
+#define HINIT_TINY_DER  REAL(1e-15)
+#define HINIT_SHRINK    REAL(1e-3)
+#define HINIT_GROWTH    REAL(100)
+
 /* ---- End of template header --------------------------------------------- */
+
+/* How the driver chooses its step sizes, and how it meets the save times
+ * (spec section 3.6). Defined once, here; the Python layer reads these lines
+ * (omnitool.kernels.rodas5p_modes). */
+#define STEP_MODE_AUTO  0 /* hinit, then the controller */
+#define STEP_MODE_H0    1 /* given first step, then the controller */
+#define STEP_MODE_FIXED 2 /* every step has the given size; nothing is rejected */
+#define SAVE_MODE_CLIP  0 /* a step lands on every save time */
+#define SAVE_MODE_DENSE 1 /* the continuous extension; steps land on t_end only */
+
+/* The member's flags that cross launches, as bits of one int. */
+#define FLAG_HAS_ACC      1 /* an earlier step of this member was accepted */
+#define FLAG_AFTER_REJECT 2 /* the member's previous attempt was a rejection */
 
 /* q of spec section 3.4: the embedded order plus one. */
 #define CTRL_Q (RODAS5P_ORDER_EMBEDDED + 1)
@@ -441,6 +475,345 @@ static __device__ void load_params(int m, int n_members, const real_t* params_d,
     for (int j = 0; j < N_PARAMS; ++j) {
         p[j] = params_d[IDX2(j, m, n_members)];
     }
+}
+
+static __device__ int all_finite(const real_t* y)
+{
+    int ok = 1;
+    for (int s = 0; s < N_STATE; ++s) {
+        ok = ok && isfinite(y[s]);
+    }
+    return ok;
+}
+
+/* The solution at save index k: the state, when it is saved, and the
+ * observables W y, each summed over the states in order (spec section 4.4).
+ *
+ *   out_d  [n_save, N_STATE, n_members]
+ *   obs_d  [n_save, N_OBS, n_members]
+ */
+static __device__ void save_point(int k, int m, int n_members, int save_state, const real_t* y,
+                                  real_t* out_d, real_t* obs_d)
+{
+    if (save_state) {
+        for (int s = 0; s < N_STATE; ++s) {
+            out_d[IDX2((long long)k * N_STATE + s, m, n_members)] = y[s];
+        }
+    }
+#if N_OBS > 0
+    for (int o = 0; o < N_OBS; ++o) {
+        real_t acc = R_ZERO;
+        for (int s = 0; s < N_STATE; ++s) {
+            acc += OBS_W[o][s] * y[s];
+        }
+        obs_d[IDX2((long long)k * N_OBS + o, m, n_members)] = acc;
+    }
+#endif
+}
+
+/* Hairer's initial step guess (spec section 3.5: Phase 0's hinit applied to
+ * f(t, y) = A y + c, with the exponent 1 / 5, the order of the method) from
+ * y0 and f0 = f(t0, y0). One more evaluation of the right-hand side.
+ *
+ * val and force are the member's assembly at t0 on entry; when COEFF_VARY
+ * they are assembled again at the trial point and hold that on return. sk,
+ * y1 and f1 are scratch of N_STATE entries each. */
+static __device__ real_t hinit(real_t t0, const real_t* y0, const real_t* f0, const real_t* p,
+                               real_t t_end, real_t rtol, real_t atol, real_t* val,
+                               real_t* force, real_t* sk, real_t* y1, real_t* f1)
+{
+    const real_t hmax = fabs(t_end - t0);
+    real_t dnf = R_ZERO;
+    real_t dny = R_ZERO;
+    for (int s = 0; s < N_STATE; ++s) {
+        sk[s] = atol + rtol * fabs(y0[s]);
+        const real_t qf = f0[s] / sk[s];
+        const real_t qy = y0[s] / sk[s];
+        dnf += qf * qf;
+        dny += qy * qy;
+    }
+    real_t h;
+    if (dnf <= HINIT_TINY_NORM || dny <= HINIT_TINY_NORM) {
+        h = HINIT_TINY_STEP;
+    } else {
+        h = sqrt(dny / dnf) * HINIT_FRACTION;
+    }
+    h = r_min(h, hmax);
+    for (int s = 0; s < N_STATE; ++s) {
+        y1[s] = y0[s] + h * f0[s];
+    }
+#if COEFF_VARY
+    {
+        real_t dg[G_STORAGE];
+        assemble(t0 + h, p, val, force, dg);
+    }
+#endif
+    affine_rhs(val, force, y1, f1);
+    real_t d2 = R_ZERO;
+    for (int s = 0; s < N_STATE; ++s) {
+        const real_t q = (f1[s] - f0[s]) / sk[s];
+        d2 += q * q;
+    }
+    const real_t der2 = sqrt(d2) / h;
+    const real_t der12 = r_max(fabs(der2), sqrt(dnf));
+    real_t h1;
+    if (der12 <= HINIT_TINY_DER) {
+        h1 = r_max(HINIT_TINY_STEP, fabs(h) * HINIT_SHRINK);
+    } else {
+        h1 = pow(HINIT_FRACTION / der12, R_ONE / (real_t)RODAS5P_ORDER);
+    }
+    return r_min(r_min(HINIT_GROWTH * fabs(h), h1), hmax);
+}
+
+/* The driver: integrates member m from t0 towards t_end and writes the
+ * solution at the shared save times (spec sections 3.4 to 3.6, 4.3, 4.4).
+ *
+ * A launch makes at most max_launch_steps step attempts per member (ADR
+ * 0016). A member that has not finished leaves status NOT_RUN and its state
+ * in the device arrays below; the host launches again with resume != 0, and
+ * the member continues from that state. A member that has finished returns
+ * at once. There is one loop: a run without a bound passes a bound that
+ * max_steps keeps out of reach, so both do the same arithmetic.
+ *
+ * Before each attempt, in this order: t >= t_end is SUCCESS; max_steps
+ * attempts made is MAX_STEPS; a controller step below the floor is
+ * STEP_TOO_SMALL; the launch's bound reached leaves the member unfinished.
+ * The attempt in which a member fails is counted in n_rejected.
+ *
+ *   t_save    [n_save]                       strictly increasing, t_save[0] == t0,
+ *                                            t_save[n_save - 1] == t_end
+ *   params_d  [N_PARAMS, n_members]
+ *   y_d       [N_STATE, n_members]           y0 on the first launch; the member's
+ *                                            state after every launch
+ *   t_d, h_d  [n_members]                    the member's time and the controller's
+ *                                            next step size
+ *   h_acc_d, err_acc_d, flags_d  [n_members] the controller's state of spec section
+ *                                            3.4 with FLAG_HAS_ACC, and
+ *                                            FLAG_AFTER_REJECT
+ *   save_idx_d  [n_members]                  index of the next save time
+ *   status_d, n_accepted_d, n_rejected_d, n_fev_d, n_lu_d, n_solve_d, h_last_d
+ *             [n_members]                    the status and the counters; h_last is
+ *                                            the last accepted step
+ *   out_d     [n_save, N_STATE, n_members]   solution; the host fills it with NaN
+ *                                            and the kernel writes only the save
+ *                                            times it reaches; not touched when
+ *                                            save_state == 0
+ *   obs_d     [n_save, N_OBS, n_members]     W y at the save times, likewise; not
+ *                                            touched when N_OBS == 0
+ *
+ * On the first launch (resume == 0) nothing but y_d and params_d is read.
+ */
+extern "C" __global__ void rodas5p_solve(int n_members, int n_save, int resume,
+                                         int max_launch_steps, real_t t0, real_t t_end,
+                                         const real_t* t_save, real_t rtol, real_t atol,
+                                         int max_steps, int step_mode, real_t h_given,
+                                         int save_mode, int save_state, const real_t* params_d,
+                                         real_t* y_d, real_t* t_d, real_t* h_d, real_t* h_acc_d,
+                                         real_t* err_acc_d, int* flags_d, int* save_idx_d,
+                                         int* status_d, int* n_accepted_d, int* n_rejected_d,
+                                         int* n_fev_d, int* n_lu_d, int* n_solve_d,
+                                         real_t* h_last_d, real_t* out_d, real_t* obs_d)
+{
+    const int m = blockIdx.x * blockDim.x + threadIdx.x;
+    if (m >= n_members) {
+        return;
+    }
+    if (resume && status_d[m] != OMNITOOL_STATUS_NOT_RUN) {
+        return;
+    }
+    const int fixed = (step_mode == STEP_MODE_FIXED);
+
+    real_t y[N_STATE];
+    real_t y_new[N_STATE];
+    real_t y_save[N_STATE];
+    real_t u[RODAS5P_N_STAGES][N_STATE];
+    real_t k[RODAS5P_N_DENSE][N_STATE];
+    real_t p[P_STORAGE];
+    real_t val[VAL_STORAGE];
+    real_t force[N_STATE];
+    load_state(m, n_members, y_d, y);
+    load_params(m, n_members, params_d, p);
+#if !COEFF_VARY
+    {
+        /* the coefficients are evaluated at t0 (spec section 2), in every launch alike */
+        real_t dg[G_STORAGE];
+        assemble(t0, p, val, force, dg);
+    }
+#endif
+
+    real_t t;
+    real_t h;
+    real_t h_acc;
+    real_t err_acc;
+    real_t h_last;
+    int has_acc;
+    int after_reject;
+    int save_idx;
+    int n_accepted;
+    int n_rejected;
+    int n_fev;
+    int n_lu;
+    int n_solve;
+    int status = OMNITOOL_STATUS_NOT_RUN;
+
+    if (resume) {
+        t = t_d[m];
+        h = h_d[m];
+        h_acc = h_acc_d[m];
+        err_acc = err_acc_d[m];
+        h_last = h_last_d[m];
+        has_acc = (flags_d[m] & FLAG_HAS_ACC) != 0;
+        after_reject = (flags_d[m] & FLAG_AFTER_REJECT) != 0;
+        save_idx = save_idx_d[m];
+        n_accepted = n_accepted_d[m];
+        n_rejected = n_rejected_d[m];
+        n_fev = n_fev_d[m];
+        n_lu = n_lu_d[m];
+        n_solve = n_solve_d[m];
+    } else {
+        t = t0;
+        h = R_ZERO;
+        h_acc = R_ZERO;
+        err_acc = R_ZERO;
+        h_last = R_ZERO;
+        has_acc = 0;
+        after_reject = 0;
+        save_idx = 0;
+        n_accepted = 0;
+        n_rejected = 0;
+        n_fev = 0;
+        n_lu = 0;
+        n_solve = 0;
+        while (save_idx < n_save && t_save[save_idx] <= t) {
+            save_point(save_idx, m, n_members, save_state, y, out_d, obs_d);
+            ++save_idx;
+        }
+        if (!all_finite(y)) {
+            status = OMNITOOL_STATUS_NON_FINITE;
+        } else if (step_mode == STEP_MODE_AUTO) {
+            /* u is free until the first step: its rows hold f0 and hinit's scratch */
+#if COEFF_VARY
+            {
+                real_t dg[G_STORAGE];
+                assemble(t0, p, val, force, dg);
+            }
+#endif
+            affine_rhs(val, force, y, u[0]);
+            h = hinit(t0, y, u[0], p, t_end, rtol, atol, val, force, u[1], u[2], u[3]);
+            n_fev += 2;
+            h = r_max(h, FIRST_STEP_FLOORS * STEP_FLOOR_EPS * REAL_EPS * r_max(fabs(t0), R_ONE));
+        } else {
+            h = h_given;
+        }
+    }
+
+    int launch_attempts = 0;
+    while (status == OMNITOOL_STATUS_NOT_RUN) {
+        if (t >= t_end) {
+            status = OMNITOOL_STATUS_SUCCESS;
+            break;
+        }
+        if (n_accepted + n_rejected >= max_steps) {
+            status = OMNITOOL_STATUS_MAX_STEPS;
+            break;
+        }
+        /* the floor is tested on the controller's step, before any adjustment */
+        if (fabs(h) < STEP_FLOOR_EPS * REAL_EPS * r_max(fabs(t), R_ONE)) {
+            status = OMNITOOL_STATUS_STEP_TOO_SMALL;
+            break;
+        }
+        if (launch_attempts >= max_launch_steps) {
+            break; /* unfinished: the next launch continues here */
+        }
+        ++launch_attempts;
+
+        /* The step actually taken. In "clip" mode it is adjusted to the next
+         * unreached save time, in "dense" mode to t_end only. */
+        real_t h_try = h;
+        real_t t_new = t + h;
+        int adjusted = 0;
+        if (save_mode == SAVE_MODE_CLIP) {
+            const real_t ts = t_save[save_idx];
+            if (t + STEP_STRETCH * h >= ts) {
+                h_try = ts - t;
+                t_new = ts;
+                adjusted = 1;
+            }
+        } else if (t + STEP_STRETCH * h >= t_end) {
+            h_try = t_end - t;
+            t_new = t_end;
+        }
+
+        const int step_status = step(t, y, h_try, p, val, force, u, y_new);
+        n_lu += 1;
+        if (step_status != OMNITOOL_STATUS_SUCCESS) {
+            n_rejected += 1;
+            status = step_status;
+            break;
+        }
+        n_solve += RODAS5P_N_STAGES;
+        n_fev += RODAS5P_N_STAGES;
+        const real_t err = error_norm(u[RODAS5P_N_STAGES - 1], y, y_new, rtol, atol);
+        if (!isfinite(err) || !all_finite(y_new)) {
+            n_rejected += 1;
+            status = OMNITOOL_STATUS_NON_FINITE;
+            break;
+        }
+
+        int accept = 1;
+        real_t h_next = h_given; /* fixed_step: the controller is bypassed */
+        if (!fixed) {
+            accept = controller(err, h_try, after_reject, adjusted, h, &has_acc, &h_acc, &err_acc,
+                                &h_next);
+        }
+        if (accept) {
+            n_accepted += 1;
+            if (save_mode == SAVE_MODE_CLIP) {
+                if (adjusted) {
+                    /* every saved value is a step endpoint */
+                    save_point(save_idx, m, n_members, save_state, y_new, out_d, obs_d);
+                    ++save_idx;
+                }
+            } else if (save_idx < n_save && t_save[save_idx] <= t_new) {
+                dense_coefficients(u, k);
+                while (save_idx < n_save && t_save[save_idx] <= t_new) {
+                    const real_t ts = t_save[save_idx];
+                    /* a save time on the step end gets y_new itself */
+                    const real_t theta = (ts == t_new) ? R_ONE : (ts - t) / h_try;
+                    dense(theta, y, y_new, k, y_save, 1);
+                    save_point(save_idx, m, n_members, save_state, y_save, out_d, obs_d);
+                    ++save_idx;
+                }
+            }
+            h_last = h_try;
+            t = t_new;
+            for (int s = 0; s < N_STATE; ++s) {
+                y[s] = y_new[s];
+            }
+            after_reject = 0;
+        } else {
+            n_rejected += 1;
+            after_reject = 1;
+        }
+        h = h_next;
+    }
+
+    for (int s = 0; s < N_STATE; ++s) {
+        y_d[IDX2(s, m, n_members)] = y[s];
+    }
+    t_d[m] = t;
+    h_d[m] = h;
+    h_acc_d[m] = h_acc;
+    err_acc_d[m] = err_acc;
+    h_last_d[m] = h_last;
+    flags_d[m] = (has_acc ? FLAG_HAS_ACC : 0) | (after_reject ? FLAG_AFTER_REJECT : 0);
+    save_idx_d[m] = save_idx;
+    status_d[m] = status;
+    n_accepted_d[m] = n_accepted;
+    n_rejected_d[m] = n_rejected;
+    n_fev_d[m] = n_fev;
+    n_lu_d[m] = n_lu;
+    n_solve_d[m] = n_solve;
 }
 
 /* ---- Test entry points (spec section 4.1) -------------------------------- */

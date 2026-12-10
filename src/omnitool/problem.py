@@ -86,7 +86,8 @@ class BatchResult:
     """Host-side results of ``solve_batch`` (Phase 0 spec §2, Phase 1 spec §2).
 
     Per-member arrays are in the caller's member order, whatever the launch
-    order (``sort_key``) and the chunking (``chunk_size``).
+    order (``sort_key``), the chunking (``chunk_size``) and the bound on a
+    launch (``max_launch_steps``).
     """
 
     y: np.ndarray | None
@@ -113,4 +114,11 @@ class BatchResult:
     lane_utilisation: float
     """Useful over warp-padded step attempts in launch order (Phase 1 spec §4.3)."""
     chunk_seconds: np.ndarray
-    """``(n_chunks,)`` float64: wall time of each chunk's launch (Phase 1 spec §4.3)."""
+    """``(n_chunks,)`` float64: wall time of each chunk's launches, from just before
+    the first to just after the last (Phase 1 spec §4.3)."""
+    chunk_launches: np.ndarray
+    """``(n_chunks,)`` int32: launches of each chunk; 1 without ``max_launch_steps``
+    and on ``cpu``, 0 for a chunk without members (Phase 1 spec §4.3, ADR 0016)."""
+    launch_seconds: np.ndarray
+    """``(n_launches,)`` float64: wall time of every launch of the batch, in order;
+    its length is the sum of ``chunk_launches`` (Phase 1 spec §4.3)."""

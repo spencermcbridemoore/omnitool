@@ -23,7 +23,6 @@ from typing import Any
 
 import numpy as np
 
-import omnitool
 import problems_affine as pa
 from omnitool import AffineProblem, BatchResult
 
@@ -156,7 +155,8 @@ def solve(
 
     With ``perm`` the members are passed in the order ``perm``; per-member
     keyword arrays (``sort_key``, ``groups``, ``weights``) are permuted with
-    them.
+    them. On a device backend the solve carries the launch budget of spec §8
+    unless ``max_launch_steps`` is given (:func:`problems_affine.solve_rodas5p`).
     """
     rtol, atol = TOLERANCES[precision]
     y0, params = batch.y0, batch.params
@@ -165,7 +165,7 @@ def solve(
         for name in ("sort_key", "groups", "weights"):
             if kw.get(name) is not None:
                 kw[name] = np.asarray(kw[name])[perm]
-    return omnitool.solve_batch(
+    return pa.solve_rodas5p(
         batch.problem,
         y0,
         params,

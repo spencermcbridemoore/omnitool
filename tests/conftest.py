@@ -14,6 +14,12 @@ filter, ``gpu`` mark and device skip. While no backend implements a method,
 pytest reports each test that takes its fixture as one skipped item (empty
 parameter set), never as an xfail.
 
+The ``group_sum_backend`` fixture runs over the backends that implement
+``method="rodas5p"`` and also have group sums
+(``available_group_sums()``). Every test that passes ``groups`` takes it
+(Phase 1 spec §8), so a backend whose group sums are not built yet runs
+everything else and is never asked for them.
+
 Restrict with ``pytest --backend cpu``.
 """
 
@@ -46,11 +52,20 @@ def cuda_available() -> bool:
 
 
 # fixture name -> the method whose implementing backends it runs over
-BACKEND_FIXTURES: dict[str, str] = {"backend": "dopri5", "rodas5p_backend": "rodas5p"}
+BACKEND_FIXTURES: dict[str, str] = {
+    "backend": "dopri5",
+    "rodas5p_backend": "rodas5p",
+    "group_sum_backend": "rodas5p",
+}
+GROUP_SUM_FIXTURES: frozenset[str] = frozenset({"group_sum_backend"})
+"""Fixtures that also need the backend to have group sums."""
 
 
-def _backend_params(config: pytest.Config, method: str) -> list:
-    implemented = omnitool.backends.available(method)
+def _backend_params(config: pytest.Config, fixture: str) -> list:
+    implemented = omnitool.backends.available(BACKEND_FIXTURES[fixture])
+    if fixture in GROUP_SUM_FIXTURES:
+        with_sums = omnitool.backends.available_group_sums()
+        implemented = tuple(name for name in implemented if name in with_sums)
     wanted = config.getoption("--backend") or list(implemented)
     params = []
     for name in implemented:
@@ -66,9 +81,9 @@ def _backend_params(config: pytest.Config, method: str) -> list:
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    for fixture, method in BACKEND_FIXTURES.items():
+    for fixture in BACKEND_FIXTURES:
         if fixture in metafunc.fixturenames:
-            metafunc.parametrize(fixture, _backend_params(metafunc.config, method))
+            metafunc.parametrize(fixture, _backend_params(metafunc.config, fixture))
 
 
 @pytest.fixture(params=("fp32", "fp64"))

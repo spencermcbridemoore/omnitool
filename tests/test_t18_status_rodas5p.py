@@ -9,16 +9,23 @@ from __future__ import annotations
 import ast
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
-import omnitool
 from omnitool import Status
 from omnitool.problem import AffineProblem
 from omnitool.reference import rodas5p_numpy as ref
 from omnitool.tableaus.rodas5p import as_arrays
-from problems_affine import L_BY_DELTA, S1, make_l_case, save_grid, solve_affine
+from problems_affine import (
+    L_BY_DELTA,
+    S1,
+    make_l_case,
+    save_grid,
+    solve_affine,
+    solve_rodas5p,
+)
 
 TOLERANCES = {"fp64": (1e-7, 1e-9), "fp32": (1e-4, 1e-6)}
 DTYPES = {"fp32": np.float32, "fp64": np.float64}
@@ -26,11 +33,20 @@ REFERENCE = Path(__file__).resolve().parents[1] / "src" / "omnitool" / "referenc
 REFERENCE_FILE = REFERENCE / "rodas5p_numpy.py"
 
 
-def test_max_steps_reports_and_leaves_nan(rodas5p_backend: str, precision: str) -> None:
+@pytest.mark.parametrize("launch_steps", [None, 30], ids=["usual_launches", "launches_of_30"])
+def test_max_steps_reports_and_leaves_nan(
+    rodas5p_backend: str, precision: str, launch_steps: int | None
+) -> None:
+    """``max_steps`` counts a member's attempts over all launches (spec §4.3).
+
+    With ``max_launch_steps = 30`` the hundred attempts are spread over four
+    launches on a device backend; the outcome is the same.
+    """
     case = L_BY_DELTA[200.0]
     rtol, atol = TOLERANCES[precision]
+    bound: dict[str, Any] = {} if launch_steps is None else {"max_launch_steps": launch_steps}
     res = solve_affine(rodas5p_backend, case, precision=precision, rtol=rtol, atol=atol,
-                       max_steps=100)  # fmt: skip
+                       max_steps=100, **bound)  # fmt: skip
     att = int(res.n_accepted[0]) + int(res.n_rejected[0])
     assert res.status[0] == Status.MAX_STEPS, f"status {Status(res.status[0]).name}"
     assert att == 100, f"{att} attempts"
@@ -46,7 +62,7 @@ def test_max_steps_reports_and_leaves_nan(rodas5p_backend: str, precision: str) 
 def test_nan_initial_state(rodas5p_backend: str, precision: str) -> None:
     case = L_BY_DELTA[2.0]
     rtol, atol = TOLERANCES[precision]
-    res = omnitool.solve_batch(
+    res = solve_rodas5p(
         case.problem,
         np.array([[np.nan, 0.0, -1.0]]),
         case.params[None, :],
@@ -71,7 +87,7 @@ def test_nan_initial_state(rodas5p_backend: str, precision: str) -> None:
 )
 def test_nan_parameter(rodas5p_backend: str, precision: str, case, params: np.ndarray) -> None:
     rtol, atol = TOLERANCES[precision]
-    res = omnitool.solve_batch(
+    res = solve_rodas5p(
         case.problem,
         case.y0[None, :],
         params[None, :],
@@ -106,7 +122,7 @@ def test_singular_step_matrix(rodas5p_backend: str, precision: str) -> None:
         coeff_cuda="",
     )
     rtol, atol = TOLERANCES[precision]
-    res = omnitool.solve_batch(
+    res = solve_rodas5p(
         problem,
         np.ones((1, 1)),
         np.zeros((1, 0)),

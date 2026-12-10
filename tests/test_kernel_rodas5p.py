@@ -39,10 +39,12 @@ PROBED = (0, 127, 128, 129)
 """Members compared with a launch of their own: both sides of the block boundary."""
 
 
-def _render(problem: AffineProblem, dtype: type[np.floating]) -> str:
+def _render(
+    problem: AffineProblem, dtype: type[np.floating], observables: np.ndarray | None = None
+) -> str:
     tables = assembly.build_tables(problem.a0, problem.b, problem.c0, problem.d, dtype)
     return kernels.render_rodas5p(
-        problem.coeff_cuda, problem.n_params, tables, problem.time_dependent, dtype
+        problem.coeff_cuda, problem.n_params, tables, problem.time_dependent, dtype, observables
     )
 
 
@@ -90,11 +92,12 @@ def test_render_supplies_the_compile_time_parameters(dtype: type[np.floating], c
         assert re.search(rf"#define OMNITOOL_STATUS_{status.name}\s+\(?{int(status)}\)?\n", src)
     # prelude first, then the kernel file; coeff is defined before it is used
     assert src.index("static __device__ void coeff(") < src.index('#line 1 "rodas5p.cu"')
-    # the five test entry points of spec §4.1
-    assert src.count('extern "C" __global__') == 5
+    # the driver and the five test entry points of spec §4.1
+    assert src.count('extern "C" __global__') == 6
+    assert "void rodas5p_solve(" in src
     for entry in ("assemble", "factor_solve", "step", "dense", "controller"):
         assert f"void rodas5p_{entry}_once(" in src
-    assert "OBS_W" not in src  # the observables come with the driver loop
+    assert "OBS_W" not in src[: src.index('#line 1 "rodas5p.cu"')]  # no observables given
     assert "#define TIME_DEPENDENT 0\n" in _render(L, dtype)
 
 
@@ -162,6 +165,26 @@ def test_no_coefficients_and_empty_pattern() -> None:
     assert _reals(_table(src, "ASM_FORCE")) == [1.0, 2.0]
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_observables_are_rendered(dtype: type[np.floating]) -> None:
+    """Spec §4.4: ``W`` is rendered into the kernel source, exactly."""
+    w = np.random.default_rng(0).standard_normal((2, 15)).astype(dtype)
+    src = _render(D, dtype, w)
+    assert "#define N_OBS 2\n" in src
+    assert "static const real_t OBS_W[N_OBS][N_STATE] = {" in src
+    parsed = np.array(_reals(_table(src, "OBS_W")), dtype=np.float64).astype(dtype)
+    np.testing.assert_array_equal(parsed.reshape(2, 15), w)
+    # the table is defined before the kernel file, which reads it
+    assert src.index("OBS_W[N_OBS][N_STATE]") < src.index('#line 1 "rodas5p.cu"')
+
+
+def test_mode_codes_are_read_from_the_kernel_source() -> None:
+    modes = kernels.rodas5p_modes()
+    assert set(modes) == {"STEP_AUTO", "STEP_H0", "STEP_FIXED", "SAVE_CLIP", "SAVE_DENSE"}
+    assert len({modes[k] for k in ("STEP_AUTO", "STEP_H0", "STEP_FIXED")}) == 3
+    assert modes["SAVE_CLIP"] != modes["SAVE_DENSE"]
+
+
 def test_kernel_file_has_no_scalar_type_of_its_own() -> None:
     """``real_t`` is the only scalar type in ``rodas5p.cu`` (spec §3.9, ADR 0002)."""
     code = re.sub(r"/\*.*?\*/", "", _kernel_body(_render(D, np.float64)), flags=re.DOTALL)
@@ -216,6 +239,14 @@ def test_render_rejects_bad_arguments() -> None:
         )
     with pytest.raises(ValueError, match="index outside"):
         kernels.render_rodas5p(body, 7, good._replace(rows=good.rows + 1), True, np.float64)
+    with pytest.raises(ValueError, match="observables must have shape"):
+        kernels.render_rodas5p(body, 7, good, True, np.float64, np.zeros((1, 14)))
+    with pytest.raises(ValueError, match="observables must have shape"):
+        kernels.render_rodas5p(body, 7, good, True, np.float64, np.zeros((0, 15)))
+    with pytest.raises(ValueError, match="observables has dtype float32"):
+        kernels.render_rodas5p(body, 7, good, True, np.float64, np.zeros((1, 15), np.float32))
+    with pytest.raises(ValueError, match="observables must be finite"):
+        kernels.render_rodas5p(body, 7, good, True, np.float64, np.full((1, 15), np.nan))
 
 
 def test_wrappers_refuse_shapes_the_kernel_would_misread() -> None:
@@ -299,8 +330,10 @@ def test_fp32_build_has_no_double_precision_instruction(device: str, which: str)
 
     from omnitool.backends import nvrtc
 
+    w = np.random.default_rng(0).standard_normal((2, 3)).astype(np.float32)
     if which == "L":
-        src = _render(L, np.float32)
+        src = _render(L, np.float32, w)  # with observables: the driver's W y is in the build
+        assert "#define N_OBS 2\n" in src
     elif which == "L_time_dependent":
         src = _render(replace(L, time_dependent=True), np.float32)
         assert "#define TIME_DEPENDENT 1\n" in src

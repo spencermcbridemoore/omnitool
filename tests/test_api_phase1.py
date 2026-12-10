@@ -3,13 +3,14 @@
 A call that passes validation runs on ``cpu``, which implements
 ``method="rodas5p"``; the inline problems are tiny, so
 :func:`_passes_validation` solves them and checks that every member returns
-``Status.SUCCESS``. On ``cuda`` Rodas5P is registered, but its chunk entry
-point has no driver yet (spec §11, step 6, second part): a valid call there
-ends in ``NotImplementedError`` from that entry point, without a device.
+``Status.SUCCESS``. Nothing here needs a device: what is tested on ``cuda``
+is raised during validation or by the registry, or is an empty batch, which
+launches nothing.
 """
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import replace
 from typing import Any
 
@@ -21,6 +22,7 @@ import omnitool.backends as backends
 import omnitool.scheduling
 from omnitool import AffineProblem, Problem, Status
 from problems import S2
+from problems_affine import DEVICE_LAUNCH_STEPS
 
 T_SAVE = np.array([0.0, 0.5, 1.0])
 N_MEMBERS = 4
@@ -67,6 +69,10 @@ def _call(problem: AffineProblem | Problem, **kw: Any) -> omnitool.BatchResult:
         "backend": "cpu",
         **kw,
     }
+    if isinstance(problem, AffineProblem) and args["backend"] != "cpu":
+        # Spec §8: every Rodas5P solve on a device backend carries the budget, also
+        # the calls here, none of which gets as far as a launch.
+        args.setdefault("max_launch_steps", DEVICE_LAUNCH_STEPS)
     return omnitool.solve_batch(problem, y0, params, **args)
 
 
@@ -92,6 +98,13 @@ def test_registry_is_keyed_by_backend_and_method() -> None:
     assert callable(backends.get("cpu", "rodas5p"))
     assert callable(backends.get("cuda", "rodas5p"))
     assert callable(backends.get_group_sums("cpu"))
+    # Group sums on the device are step 7 of the order of work (spec §11).
+    assert backends.available_group_sums() == ("cpu",)
+    # Only Rodas5P on cuda has launches to bound (ADR 0016).
+    assert backends.has_bounded_launches("cuda", "rodas5p")
+    assert not backends.has_bounded_launches("cpu", "rodas5p")
+    assert not backends.has_bounded_launches("cuda", "dopri5")
+    assert not backends.has_bounded_launches("cpu", "dopri5")
 
 
 def test_registry_errors() -> None:
@@ -105,12 +118,29 @@ def test_registry_errors() -> None:
         backends.get_group_sums("cuda")
     with pytest.raises(ValueError, match="backend must be one of"):
         backends.get_group_sums("numba")
+    with pytest.raises(ValueError, match="backend must be one of"):
+        backends.has_bounded_launches("numba", "rodas5p")
+    with pytest.raises(ValueError, match="method must be one of"):
+        backends.has_bounded_launches("cuda", "radau")
 
 
-def test_rodas5p_on_cuda_is_not_implemented_yet() -> None:
-    """Raised by the chunk entry point before it touches CuPy, so it needs no device."""
-    with pytest.raises(NotImplementedError, match=r"not implemented yet.*part 2 of step 6"):
-        _call(AFFINE, backend="cuda")
+def test_group_sums_on_cuda_are_refused_before_anything_is_launched() -> None:
+    """Raised by the registry after validation and before the first chunk: no device."""
+    with pytest.raises(NotImplementedError, match="group sums on backend 'cuda'"):
+        _call(AFFINE, backend="cuda", observables=np.eye(2), groups=np.zeros(N_MEMBERS, dtype=int))
+
+
+@pytest.mark.parametrize("chunk_size", [None, 32])
+def test_empty_batch_on_cuda_launches_nothing(chunk_size: int | None) -> None:
+    """A batch without members needs neither CuPy nor a device, chunked or not."""
+    res = _call(AFFINE, backend="cuda", n_members=0, chunk_size=chunk_size)
+    assert res.y is not None
+    assert res.y.shape == (0, T_SAVE.shape[0], 2)
+    assert res.status.shape == (0,)
+    assert res.lane_utilisation == 1.0
+    assert res.launch_seconds.shape == (0,)
+    # Without chunk_size there is one chunk, here an empty one; with it there is none.
+    assert res.chunk_launches.tolist() == ([0] if chunk_size is None else [])
 
 
 # --------------------------------------------------------------------------
@@ -189,9 +219,60 @@ def test_more_than_35_states_on_cuda_names_adr_0008() -> None:
         _call(_affine(n_state=36), backend="cuda")
 
 
-def test_35_states_on_cuda_passes_validation() -> None:
-    with pytest.raises(NotImplementedError, match="not implemented yet"):
+class _ReachedTheBackend(Exception):
+    """Raised in place of a backend entry point: validation let the call through."""
+
+
+def test_35_states_on_cuda_passes_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """35 states is the limit, not beyond it; no kernel is built to show that."""
+
+    def entry_point(*args: Any, **kwargs: Any) -> None:
+        raise _ReachedTheBackend
+
+    monkeypatch.setattr(backends, "get", lambda name, method="dopri5": entry_point)
+    with pytest.raises(_ReachedTheBackend):
         _call(_affine(n_state=35), backend="cuda")
+
+
+@pytest.mark.parametrize("backend_name", backends.KNOWN)
+@pytest.mark.parametrize("block", ["a0", "c0", "b", "d"])
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf], ids=["nan", "inf", "-inf"])
+def test_non_finite_block_raises_on_every_backend(
+    backend_name: str, block: str, bad: float
+) -> None:
+    """Spec §2: the blocks become constants of the kernel source. Raised in validation."""
+    value = np.array(getattr(AFFINE, block), dtype=np.float64)
+    value.flat[value.size - 1] = bad
+    with pytest.raises(ValueError, match=f"{block} must be finite"):
+        _call(replace(AFFINE, **{block: value}), backend=backend_name)
+
+
+@pytest.mark.parametrize("backend_name", backends.KNOWN)
+@pytest.mark.parametrize("block", ["a0", "c0", "b", "d"])
+def test_block_that_overflows_the_runs_precision_raises(
+    backend_name: str, block: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The constants of the kernel source are the blocks as cast (spec §2).
+
+    ``-1e39`` is finite in float64 and an infinity in float32: at FP32 it is
+    refused, without the cast's overflow warning; at FP64 it passes
+    validation and reaches the backend, which is replaced here so that
+    nothing is solved.
+    """
+    value = np.array(getattr(AFFINE, block), dtype=np.float64)
+    value.flat[0] = -1e39
+    problem = replace(AFFINE, **{block: value})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match=f"{block} must be finite as float32"):
+            _call(problem, backend=backend_name, precision="fp32", rtol=1e-4, atol=1e-6)
+
+    def entry_point(*args: Any, **kwargs: Any) -> None:
+        raise _ReachedTheBackend
+
+    monkeypatch.setattr(backends, "get", lambda name, method="dopri5": entry_point)
+    with pytest.raises(_ReachedTheBackend):
+        _call(problem, backend=backend_name, precision="fp64")
 
 
 # --------------------------------------------------------------------------
@@ -235,6 +316,68 @@ def test_chunk_size_must_be_a_positive_multiple_of_32(
 @pytest.mark.parametrize("chunk_size", [32, 64, np.int64(128)])
 def test_valid_chunk_size_is_accepted(chunk_size: int) -> None:
     _passes_validation(AFFINE, chunk_size=chunk_size)
+
+
+# --------------------------------------------------------------------------
+# max_launch_steps and the launch fields of the result (§4.3, T16(f), ADR 0016)
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("problem", [S2.problem, AFFINE], ids=["Problem", "AffineProblem"])
+@pytest.mark.parametrize("max_launch_steps", [0, -1, 2.5, True, "7", np.float64(8.0)])
+def test_max_launch_steps_must_be_a_positive_integer(
+    problem: Problem | AffineProblem, max_launch_steps: Any
+) -> None:
+    with pytest.raises(ValueError, match="max_launch_steps must be a positive integer"):
+        _call(problem, max_launch_steps=max_launch_steps)
+
+
+@pytest.mark.parametrize("backend_name", backends.KNOWN)
+def test_max_launch_steps_with_dopri5_is_not_implemented(backend_name: str) -> None:
+    """DOPRI5 does not take it (ADR 0016). Raised before the backend is looked up."""
+    with pytest.raises(NotImplementedError, match="max_launch_steps is implemented for"):
+        _call(S2.problem, backend=backend_name, max_launch_steps=64)
+
+
+@pytest.mark.parametrize("max_launch_steps", [1, 7, np.int64(1000)])
+def test_max_launch_steps_has_no_effect_on_cpu(max_launch_steps: int) -> None:
+    """On ``cpu`` the argument is validated and nothing else: there are no launches."""
+    plain = _call(AFFINE)
+    bounded = _call(AFFINE, max_launch_steps=max_launch_steps)
+    assert np.all(bounded.status == Status.SUCCESS)
+    for name in ("y", "status", "n_accepted", "n_rejected", "n_fev", "n_lu", "n_solve", "h_last"):
+        assert np.array_equal(getattr(bounded, name), getattr(plain, name)), name
+    assert bounded.lane_utilisation == plain.lane_utilisation
+    assert bounded.chunk_launches.tolist() == [1]
+    # The members make more attempts than the two small bounds allow in a launch.
+    assert int(np.min(plain.n_accepted + plain.n_rejected)) > 7
+
+
+@pytest.mark.parametrize("problem", [S2.problem, AFFINE], ids=["Problem", "AffineProblem"])
+@pytest.mark.parametrize(("chunk_size", "n_chunks"), [(None, 1), (32, 3)])
+def test_launch_fields_on_cpu(
+    problem: Problem | AffineProblem, chunk_size: int | None, n_chunks: int
+) -> None:
+    """One launch per chunk that has members; ``launch_seconds`` is ``chunk_seconds`` (§4.3)."""
+    res = _call(problem, n_members=70, chunk_size=chunk_size)
+    assert res.chunk_launches.dtype == np.int32
+    assert res.launch_seconds.dtype == np.float64
+    assert res.chunk_launches.tolist() == [1] * n_chunks
+    assert res.launch_seconds.shape == (n_chunks,)
+    assert np.array_equal(res.launch_seconds, res.chunk_seconds)
+    assert np.all(res.launch_seconds > 0)
+
+
+@pytest.mark.parametrize("problem", [S2.problem, AFFINE], ids=["Problem", "AffineProblem"])
+@pytest.mark.parametrize("chunk_size", [None, 32])
+def test_launch_fields_of_an_empty_batch_on_cpu(
+    problem: Problem | AffineProblem, chunk_size: int | None
+) -> None:
+    """A chunk without members has no launch (§4.3)."""
+    res = _call(problem, n_members=0, chunk_size=chunk_size)
+    assert res.chunk_launches.tolist() == ([0] if chunk_size is None else [])
+    assert res.launch_seconds.shape == (0,)
+    assert res.chunk_seconds.shape == res.chunk_launches.shape
 
 
 # --------------------------------------------------------------------------

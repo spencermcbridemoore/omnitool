@@ -10,9 +10,9 @@ the tableau is rendered from ``omnitool.tableaus.dopri5`` and the status
 codes are the text of ``status.h``, so neither is typed a second time.
 
 :func:`render_rodas5p` does the same for ``rodas5p.cu`` (Phase 1 spec §4.1,
-§4.2): its prelude also carries ``N_COEFF``, ``N_OBS``, ``TIME_DEPENDENT``,
-the assembly tables of an ``AffineProblem`` as ``static const`` arrays and
-the ``coeff`` function.
+§4.2, §4.4): its prelude also carries ``N_COEFF``, ``N_OBS``,
+``TIME_DEPENDENT``, the assembly tables of an ``AffineProblem`` and the
+observables as ``static const`` arrays, and the ``coeff`` function.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from omnitool.assembly import AssemblyTables
 from omnitool.tableaus import dopri5 as tab
 from omnitool.tableaus import rodas5p as tab_rodas5p
 
-__all__ = ["C_TYPES", "render_dopri5", "render_rodas5p", "step_modes"]
+__all__ = ["C_TYPES", "render_dopri5", "render_rodas5p", "rodas5p_modes", "step_modes"]
 
 _KERNEL_DIR = Path(__file__).resolve().parent
 _STATUS_H = _KERNEL_DIR.parent / "status.h"
@@ -48,6 +48,19 @@ def step_modes() -> dict[str, int]:
     """The ``STEP_MODE_*`` codes of ``dopri5.cu``, read from the kernel source."""
     found = re.findall(r"^#define STEP_MODE_(\w+)\s+(\d+)", _read(_DOPRI5_CU), flags=re.MULTILINE)
     return {name: int(value) for name, value in found}
+
+
+@cache
+def rodas5p_modes() -> dict[str, int]:
+    """The ``STEP_MODE_*`` and ``SAVE_MODE_*`` codes of ``rodas5p.cu``, read from its source.
+
+    Keyed ``"STEP_AUTO"``, ``"STEP_H0"``, ``"STEP_FIXED"``, ``"SAVE_CLIP"`` and
+    ``"SAVE_DENSE"``.
+    """
+    found = re.findall(
+        r"^#define (STEP|SAVE)_MODE_(\w+)\s+(\d+)", _read(_RODAS5P_CU), flags=re.MULTILINE
+    )
+    return {f"{kind}_{name}": int(value) for kind, name, value in found}
 
 
 def render_dopri5(rhs_body: str, n_state: int, n_params: int, dtype: type[np.floating]) -> str:
@@ -113,6 +126,7 @@ def render_rodas5p(
     tables: AssemblyTables,
     time_dependent: bool,
     dtype: type[np.floating],
+    observables: np.ndarray | None = None,
 ) -> str:
     """Return the complete device source of the Rodas5P kernel for one problem.
 
@@ -124,12 +138,10 @@ def render_rodas5p(
 
     ``tables`` are the assembly tables of the problem's blocks, as
     :func:`omnitool.assembly.build_tables` makes them: the pattern in
-    row-major order without repeated entries. They must already be in
-    ``dtype`` (nothing is cast here) and finite, because they are written
-    into the source as constants.
-
-    ``N_OBS`` is rendered as 0: the observables of spec §4.4 come with the
-    driver loop that writes them.
+    row-major order without repeated entries. ``observables`` is the
+    ``(n_obs, n_state)`` matrix ``W`` of spec §4.4, or ``None`` for
+    ``N_OBS == 0``. Both must already be in ``dtype`` (nothing is cast here)
+    and finite, because they are written into the source as constants.
     """
     if dtype not in C_TYPES:
         raise ValueError(f"dtype must be one of {tuple(t.__name__ for t in C_TYPES)}, got {dtype}")
@@ -173,6 +185,20 @@ def render_rodas5p(
             )
 
     eps = float(np.finfo(dtype).eps)
+    n_obs = 0
+    obs = None
+    if observables is not None:
+        obs = np.asarray(observables)
+        if obs.ndim != 2 or obs.shape[0] < 1 or obs.shape[1] != n_state:
+            raise ValueError(
+                f"observables must have shape (n_obs, {n_state}) with n_obs >= 1, got {obs.shape}"
+            )
+        if obs.dtype != np.dtype(dtype):
+            raise ValueError(f"observables has dtype {obs.dtype}, the kernel is {dtype.__name__}")
+        if not np.all(np.isfinite(obs)):
+            raise ValueError("observables must be finite to be rendered into the kernel source")
+        n_obs = int(obs.shape[0])
+
     # A zero-length array is not C: an empty pattern is rendered as one unused entry.
     slots = max(nnz, 1)
     if nnz:
@@ -188,7 +214,7 @@ def render_rodas5p(
         f"#define N_STATE {n_state}",
         f"#define N_PARAMS {int(n_params)}",
         f"#define N_COEFF {n_coeff}",
-        "#define N_OBS 0",
+        f"#define N_OBS {n_obs}",
         f"#define TIME_DEPENDENT {1 if time_dependent else 0}",
         f"#define REAL_EPS ((real_t){eps:.17g})",
         f"#define RODAS5P_ORDER {tab_rodas5p.ORDER}",
@@ -211,6 +237,14 @@ def render_rodas5p(
         "};",
         "",
     ]
+    if obs is not None:
+        prelude += [
+            "/* Observables W (docs/PHASE1_SPEC.md section 4.4). */",
+            "static const real_t OBS_W[N_OBS][N_STATE] = {",
+            *_real_rows(obs),
+            "};",
+            "",
+        ]
     prelude.append("#define REAL(x) ((real_t)(x))")
     if n_coeff > 0:
         prelude += [

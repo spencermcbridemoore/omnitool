@@ -342,6 +342,8 @@ class GpuRunner:
                 n_accepted.astype(np.int64) + n_rejected.astype(np.int64)
             ),
             chunk_seconds=np.array([t2 - t1], dtype=np.float64),
+            chunk_launches=np.array([1], dtype=np.int32),
+            launch_seconds=np.array([t2 - t1], dtype=np.float64),
         )
         split = {
             "h2d_s": t1 - t0,

@@ -1,12 +1,18 @@
-"""T16 (a), (b), (d), (e) — batch-order and scheduling invariance for Rodas5P.
+"""T16 (a), (b), (d), (e), (f) — batch-order and scheduling invariance for Rodas5P.
 
-``docs/PHASE1_SPEC.md`` §4.3, §8, ADRs 0010 and 0014. Part (c) (the pure
-``lane_utilisation`` function) is in ``tests/test_scheduling.py``; the DOPRI5
-sentence of (e) is in ``tests/test_t16_scheduling_dopri5.py``; ``chunk_size``
-48 and 0 raising is in ``tests/test_api_phase1.py``.
+``docs/PHASE1_SPEC.md`` §4.3, §8, ADRs 0010, 0014 and 0016. Part (c) (the
+pure ``lane_utilisation`` function) is in ``tests/test_scheduling.py``; the
+DOPRI5 sentence of (e) is in ``tests/test_t16_scheduling_dopri5.py``;
+``chunk_size`` 48 and 0 raising, and the values of ``max_launch_steps`` that
+raise, are in ``tests/test_api_phase1.py``.
 
 The batches, ``W``, groups and weights come from ``tests/batches_rodas5p.py``.
-Assertions that share solves live in one test function.
+Assertions that share solves live in one test function. The ``obs_grouped``
+assertions of (e) and (f) pass ``groups`` and so have a test of their own
+over the backends that have group sums (spec §8).
+
+On a device backend every solve here carries the launch budget of spec §8
+(``max_launch_steps = 256``) except those of (f), which state their own.
 """
 
 from __future__ import annotations
@@ -15,7 +21,7 @@ import numpy as np
 import pytest
 
 import batches_rodas5p as br
-from omnitool import BatchResult, Status
+from omnitool import BatchResult, Status, scheduling
 
 D_ATTEMPTS_PER_SHIFT_SPEC = (113, 404, 271, 72, 43)
 """Spec T16(d): the measured FP64 attempts per shift, reported next to ours."""
@@ -119,8 +125,101 @@ def test_t16d_lane_utilisation_on_problem_d(rodas5p_backend: str) -> None:
     )
 
 
+CHUNK_SIZES = (None, 32, 64, 128)
+EXPECTED_CHUNKS = {None: 1, 32: 2, 64: 1, 128: 1}
+LAUNCH_STEPS = (None, 1000, 64, 7)
+"""Spec T16(f): ``max_launch_steps``, each with ``chunk_size`` ``None`` and 32."""
+BOUNDED_RUNS = tuple((k, chunk) for k in LAUNCH_STEPS for chunk in (None, 32))
+
+
 @pytest.mark.slow
 def test_t16e_chunking_is_bitwise_invisible(rodas5p_backend: str, precision: str) -> None:
+    dtype = br.DTYPES[precision]
+    batch = br.d_batch(dtype)
+    kw = {
+        "sort_key": batch.shift,
+        "observables": br.observables(batch.problem.n_state, dtype),
+    }
+    runs = {
+        chunk: br.solve(batch, rodas5p_backend, precision, chunk_size=chunk, **kw)
+        for chunk in CHUNK_SIZES
+    }
+    base = runs[None]
+    assert np.all(base.status == Status.SUCCESS)
+    for chunk, res in runs.items():
+        what = f"chunk_size={chunk}"
+        _assert_same_members(base, res, what)
+        assert res.lane_utilisation == base.lane_utilisation, what
+        assert len(res.chunk_seconds) == EXPECTED_CHUNKS[chunk], what
+        assert np.all(np.isfinite(res.chunk_seconds)), what
+        assert np.all(res.chunk_seconds > 0), what
+
+
+def _largest_attempts_per_chunk(res: BatchResult, sort_key: np.ndarray, chunk: int | None):
+    """``a_j`` of spec §4.3: the largest attempt count in each chunk of the launch order."""
+    attempts = res.n_accepted.astype(np.int64) + res.n_rejected.astype(np.int64)
+    order = scheduling.launch_order(sort_key, attempts.shape[0])
+    return [int(attempts[idx].max()) for idx in scheduling.split_chunks(order, chunk)]
+
+
+@pytest.mark.slow
+def test_t16f_bounded_launches_are_bitwise_invisible(rodas5p_backend: str, precision: str) -> None:
+    """Spec T16(f): eight runs, ``max_launch_steps`` by ``chunk_size``, one result.
+
+    The run without a bound is the longest launch any test makes on a device:
+    its slowest member makes 404 attempts at FP64 (measured on ``cpu``).
+    """
+    dtype = br.DTYPES[precision]
+    batch = br.d_batch(dtype)
+    kw = {
+        "sort_key": batch.shift,
+        "observables": br.observables(batch.problem.n_state, dtype),
+    }
+    runs = {
+        (k, chunk): br.solve(
+            batch, rodas5p_backend, precision, max_launch_steps=k, chunk_size=chunk, **kw
+        )
+        for k, chunk in BOUNDED_RUNS
+    }
+    base = runs[(None, None)]
+    assert np.all(base.status == Status.SUCCESS)
+    report = []
+    for (k, chunk), res in runs.items():
+        what = f"max_launch_steps={k}, chunk_size={chunk}"
+        _assert_same_members(base, res, what)
+        assert res.lane_utilisation == base.lane_utilisation, what
+
+        assert res.chunk_launches.dtype == np.int32, what
+        assert res.launch_seconds.dtype == np.float64, what
+        assert len(res.chunk_launches) == len(res.chunk_seconds) == EXPECTED_CHUNKS[chunk], what
+        assert len(res.launch_seconds) == int(res.chunk_launches.sum()), what
+        assert np.all(np.isfinite(res.launch_seconds)), what
+        assert np.all(res.launch_seconds > 0), what
+
+        largest = _largest_attempts_per_chunk(res, batch.shift, chunk)
+        assert len(largest) == len(res.chunk_launches), what
+        for j, a in enumerate(largest):
+            launches = int(res.chunk_launches[j])
+            if k is None or rodas5p_backend == "cpu":
+                assert launches == 1, f"{what}: chunk {j} made {launches} launches"
+                continue
+            needed = -(-a // k)  # ceil(a / K)
+            assert max(1, needed) <= launches <= needed + 1, (
+                f"{what}: chunk {j} with at most {a} attempts made {launches} launches, "
+                f"outside [{max(1, needed)}, {needed + 1}]"
+            )
+        report.append(
+            f"K={k}, chunk={chunk}: launches {res.chunk_launches.tolist()} for at most "
+            f"{largest} attempts, longest launch {1e3 * float(res.launch_seconds.max()):.2f} ms"
+        )
+    print(f"\nT16(f) {precision} on {rodas5p_backend}:\n  " + "\n  ".join(report))
+
+
+@pytest.mark.slow
+def test_t16ef_group_sums_do_not_see_chunks_or_launches(
+    group_sum_backend: str, precision: str
+) -> None:
+    """The ``obs_grouped`` half of T16(e) and T16(f), with the groups and weights of T22."""
     dtype = br.DTYPES[precision]
     batch = br.d_batch(dtype)
     kw = {
@@ -129,20 +228,27 @@ def test_t16e_chunking_is_bitwise_invisible(rodas5p_backend: str, precision: str
         "groups": br.groups(),
         "weights": br.weights(dtype),
     }
+    # (e): the four chunk sizes, each with the budget every device solve carries
+    # (spec §8). (f): its four bounds, None included, at both of its chunk sizes.
     runs = {
-        chunk: br.solve(batch, rodas5p_backend, precision, chunk_size=chunk, **kw)
-        for chunk in (None, 32, 64, 128)
+        f"chunk_size={chunk}": br.solve(
+            batch, group_sum_backend, precision, chunk_size=chunk, **kw
+        )
+        for chunk in CHUNK_SIZES
     }
-    expected_chunks = {None: 1, 32: 2, 64: 1, 128: 1}
-    base = runs[None]
+    runs.update(
+        {
+            f"max_launch_steps={k}, chunk_size={chunk}": br.solve(
+                batch, group_sum_backend, precision, max_launch_steps=k, chunk_size=chunk, **kw
+            )
+            for k, chunk in BOUNDED_RUNS
+        }
+    )
+    assert len(runs) == 12
+    base = runs["chunk_size=None"]
     assert np.all(base.status == Status.SUCCESS)
     assert base.obs_grouped is not None
-    for chunk, res in runs.items():
-        what = f"chunk_size={chunk}"
-        _assert_same_members(base, res, what)
+    for what, res in runs.items():
         assert res.obs_grouped is not None, what
         assert np.array_equal(res.obs_grouped, base.obs_grouped, equal_nan=True), what
-        assert res.lane_utilisation == base.lane_utilisation, what
-        assert len(res.chunk_seconds) == expected_chunks[chunk], what
-        assert np.all(np.isfinite(res.chunk_seconds)), what
-        assert np.all(res.chunk_seconds > 0), what
+        _assert_same_members(base, res, what)

@@ -16,6 +16,11 @@ On the D batch of T16(a), both precisions, with T22's random ``W`` of shape
 
 Plus small direct tests of the group-sum semantics of §4.4 and of the lossy
 cast warning for ``observables`` and ``weights``.
+
+The first two assertions pass no ``groups`` and run on every backend that
+implements Rodas5P. Every test that passes ``groups`` takes the
+``group_sum_backend`` fixture, over the backends that have group sums (spec
+§8, §11: on ``cuda`` they are step 7 of the order of work).
 """
 
 from __future__ import annotations
@@ -26,7 +31,6 @@ import numpy as np
 import pytest
 
 import batches_rodas5p as br
-import omnitool
 import problems_affine as pa
 from omnitool import BatchResult, Status
 
@@ -54,25 +58,20 @@ def _host_group_sums(
 
 
 @pytest.mark.slow
-def test_t22_observables_and_group_sums_on_d_batch(rodas5p_backend: str, precision: str) -> None:
+def test_t22_observables_on_d_batch(rodas5p_backend: str, precision: str) -> None:
     dtype = br.DTYPES[precision]
     eps = float(np.finfo(dtype).eps)
     batch = br.d_batch(dtype)
     n_state = batch.problem.n_state
     w = br.observables(n_state, dtype)
-    groups = br.groups()
-    weights = br.weights(dtype)
-    out = {"observables": w, "groups": groups, "weights": weights}
 
-    full = br.solve(batch, rodas5p_backend, precision, **out)
+    full = br.solve(batch, rodas5p_backend, precision, observables=w)
     assert np.all(full.status == Status.SUCCESS)
     assert full.y is not None
     assert full.obs is not None
-    assert full.obs_grouped is not None
+    assert full.obs_grouped is None
     assert full.obs.shape == (br.N_MEMBERS, batch.t_save.shape[0], 2)
     assert full.obs.dtype == np.dtype(dtype)
-    assert full.obs_grouped.shape == (br.N_GROUPS, batch.t_save.shape[0], 2)
-    assert full.obs_grouped.dtype == np.dtype(dtype)
 
     # obs against y W^T in float64.
     y64 = full.y.astype(np.float64)
@@ -80,16 +79,38 @@ def test_t22_observables_and_group_sums_on_d_batch(rodas5p_backend: str, precisi
     obs_err = np.abs(full.obs.astype(np.float64) - y64 @ w64.T)
     obs_bound = n_state * eps * (np.abs(y64) @ np.abs(w64).T)
     obs_ratio = _ratio(obs_err, obs_bound)
+    print(f"T22 {precision} on {rodas5p_backend}: obs {obs_ratio:.3g} of its bound")
     assert obs_ratio <= 1.0, f"obs: {obs_ratio:.3g} of n_state * eps * (|y| |W|^T)"
 
     # save_state=False.
-    no_state = br.solve(batch, rodas5p_backend, precision, save_state=False, **out)
+    no_state = br.solve(batch, rodas5p_backend, precision, observables=w, save_state=False)
     assert no_state.y is None
     assert no_state.obs is not None
     assert np.array_equal(no_state.obs, full.obs), "obs depends on save_state"
+    for name in br.PER_MEMBER:
+        if name not in ("y", "obs"):
+            assert np.array_equal(getattr(no_state, name), getattr(full, name)), name
+
+
+@pytest.mark.slow
+def test_t22_group_sums_on_d_batch(group_sum_backend: str, precision: str) -> None:
+    dtype = br.DTYPES[precision]
+    eps = float(np.finfo(dtype).eps)
+    batch = br.d_batch(dtype)
+    w = br.observables(batch.problem.n_state, dtype)
+    groups = br.groups()
+    weights = br.weights(dtype)
+    out = {"observables": w, "groups": groups, "weights": weights}
+
+    full = br.solve(batch, group_sum_backend, precision, **out)
+    assert np.all(full.status == Status.SUCCESS)
+    assert full.obs is not None
+    assert full.obs_grouped is not None
+    assert full.obs_grouped.shape == (br.N_GROUPS, batch.t_save.shape[0], 2)
+    assert full.obs_grouped.dtype == np.dtype(dtype)
 
     # obs_grouped is bitwise independent of sort_key.
-    by_shift = br.solve(batch, rodas5p_backend, precision, sort_key=batch.shift, **out)
+    by_shift = br.solve(batch, group_sum_backend, precision, sort_key=batch.shift, **out)
     assert by_shift.obs_grouped is not None
     assert np.array_equal(by_shift.obs_grouped, full.obs_grouped), (
         "obs_grouped depends on sort_key"
@@ -106,15 +127,15 @@ def test_t22_observables_and_group_sums_on_d_batch(rodas5p_backend: str, precisi
 
     # A permutation of the caller's members, groups and weights permuted with them.
     perm = np.random.default_rng(0).permutation(br.N_MEMBERS)
-    permuted = br.solve(batch, rodas5p_backend, precision, perm=perm, **out)
+    permuted = br.solve(batch, group_sum_backend, precision, perm=perm, **out)
     assert permuted.obs_grouped is not None
     perm_diff = np.abs(
         permuted.obs_grouped.astype(np.float64) - full.obs_grouped.astype(np.float64)
     )
     perm_ratio = _ratio(perm_diff, sum_bound)
     print(
-        f"T22 {precision}: obs {obs_ratio:.3g} of its bound; obs_grouped vs host sum "
-        f"{host_ratio:.3g}, after a permutation {perm_ratio:.3g} of n_g * eps * sum|w obs| "
+        f"T22 {precision}: obs_grouped vs host sum {host_ratio:.3g}, after a permutation "
+        f"{perm_ratio:.3g} of n_g * eps * sum|w obs| "
         f"(n_g = {int(sizes[0])}; spec 0.006 for 561-member sums)"
     )
     assert perm_ratio <= 1.0, f"permuted obs_grouped: {perm_ratio:.3g} of n_g * eps * sum|w obs|"
@@ -138,7 +159,7 @@ def _solve_l(
     backend: str, precision: str, y0: np.ndarray, params: np.ndarray, **kw: object
 ) -> BatchResult:
     rtol, atol = br.TOLERANCES[precision]
-    return omnitool.solve_batch(
+    return pa.solve_rodas5p(
         L_PROBLEM,
         y0,
         params,
@@ -153,7 +174,9 @@ def _solve_l(
 
 
 @pytest.mark.parametrize("failure", ["nan_parameter", "max_steps"])
-def test_failed_member_contributes_nan(rodas5p_backend: str, precision: str, failure: str) -> None:
+def test_failed_member_contributes_nan(
+    group_sum_backend: str, precision: str, failure: str
+) -> None:
     dtype = br.DTYPES[precision]
     if failure == "nan_parameter":
         y0, params = _l_members([0.0, 0.0, 0.0, 0.0], dtype)
@@ -165,7 +188,7 @@ def test_failed_member_contributes_nan(rodas5p_backend: str, precision: str, fai
     groups = np.array([0, 0, 1, 1])
     w = br.observables(L_PROBLEM.n_state, dtype)
     res = _solve_l(
-        rodas5p_backend, precision, y0, params, observables=w, groups=groups,
+        group_sum_backend, precision, y0, params, observables=w, groups=groups,
         weights=np.ones(4, dtype=dtype), **kw,
     )  # fmt: skip
     assert res.status[1] != Status.SUCCESS
@@ -180,15 +203,15 @@ def test_failed_member_contributes_nan(rodas5p_backend: str, precision: str, fai
 
 
 def test_groups_without_weights_is_unit_weights_and_empty_group_is_zero(
-    rodas5p_backend: str, precision: str
+    group_sum_backend: str, precision: str
 ) -> None:
     dtype = br.DTYPES[precision]
     y0, params = _l_members([0.0, 2.0, 0.0, 2.0], dtype)
     w = br.observables(L_PROBLEM.n_state, dtype)
     groups = np.array([0, 2, 0, 2])  # group 1 has no member
-    unweighted = _solve_l(rodas5p_backend, precision, y0, params, observables=w, groups=groups)
+    unweighted = _solve_l(group_sum_backend, precision, y0, params, observables=w, groups=groups)
     unit = _solve_l(
-        rodas5p_backend, precision, y0, params, observables=w, groups=groups,
+        group_sum_backend, precision, y0, params, observables=w, groups=groups,
         weights=np.ones(4, dtype=dtype),
     )  # fmt: skip
     assert np.all(unweighted.status == Status.SUCCESS)
@@ -202,7 +225,7 @@ def test_groups_without_weights_is_unit_weights_and_empty_group_is_zero(
 
 
 def test_lossy_cast_of_observables_and_weights_warns_but_blocks_do_not(
-    rodas5p_backend: str,
+    group_sum_backend: str,
 ) -> None:
     """At FP32: float64 ``observables`` and ``weights`` warn; the shared blocks never do."""
     case = pa.D_CASES[-1]  # s = 2: about 41 attempts at FP32 (T17)
@@ -218,18 +241,18 @@ def test_lossy_cast_of_observables_and_weights_warns_but_blocks_do_not(
         "rtol": 1e-4,
         "atol": 1e-6,
         "precision": "fp32",
-        "backend": rodas5p_backend,
+        "backend": group_sum_backend,
         "groups": np.array([0]),
     }
     with pytest.warns(UserWarning, match="loses information") as record:
-        omnitool.solve_batch(problem, y0, params, observables=w64, weights=weights64, **args)
+        pa.solve_rodas5p(problem, y0, params, observables=w64, weights=weights64, **args)
     messages = [str(r.message) for r in record]
     assert any("observables loses information" in m for m in messages), messages
     assert any("weights loses information" in m for m in messages), messages
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        res = omnitool.solve_batch(
+        res = pa.solve_rodas5p(
             problem, y0, params, observables=w64.astype(np.float32),
             weights=weights64.astype(np.float32), **args,
         )  # fmt: skip

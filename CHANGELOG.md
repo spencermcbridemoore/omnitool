@@ -71,9 +71,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `omnitool.kernels.render_rodas5p`, and five test entry points wrapped in
   `omnitool.backends.cuda_rodas5p`. T12, T13(b), T13(c), T15, T20, T23 and
   T24 run on `cuda` through them, and `tests/test_kernel_rodas5p.py` covers
-  the templater and the device-array layout. `("cuda", "rodas5p")` is
-  registered, but there is no driver loop yet: `solve_batch` with
-  `method="rodas5p"` on `cuda` still raises `NotImplementedError`.
+  the templater and the device-array layout. The driver loop is the next
+  entry.
+- Rodas5P on `cuda` (spec §11 step 6, second part): the driver loop in
+  `kernels/rodas5p.cu` (initial step, both save modes, `fixed_step`, `h0`,
+  the status codes and counters, on-chip observables, `save_state=False`)
+  and `solve_batch(..., backend="cuda")` for an `AffineProblem`, with
+  bounded launches (ADR 0016): `max_launch_steps` caps the step attempts a
+  member makes in one launch, the members' state stays in device arrays, and
+  the chunk is launched again until every member has finished, with results
+  bitwise independent of the value. `BatchResult` gains `chunk_launches` and
+  `launch_seconds`. T11 to T18, T21 and the observables of T22 run on
+  `cuda`, the device tests with `max_launch_steps = 256`; new are T16(f) and
+  the device half of T19 (`tests/test_t19_cross_backend_rodas5p.py`). Tests
+  that pass `groups` run on the backends that have group sums, which on
+  `cuda` are step 7.
 
 - The optional extra `omnitool[rydiqule]` (pins `rydiqule==2.1.3`) and the
   extraction half of the RydIQule adapter, `omnitool.adapters.rydiqule`:
@@ -90,13 +102,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A non-finite entry of `a0`, `c0`, `b` or `d` of an `AffineProblem` now
+  raises `ValueError` on every backend (spec §2): the blocks become
+  constants of the kernel source. `cpu` used to run such a problem.
 - Phase 1 spec amended for bounded launches (ADR 0016, spec §14): a new
   `solve_batch` argument `max_launch_steps` caps the step attempts of one
   launch, with member state kept on the device between launches, because
   the spec's own FP64 test runs need up to 12173 attempts in one launch and
   the workstation's display GPU allows 0.75 s. New result fields
   `chunk_launches` and `launch_seconds`, test T16(f), and three
-  clarifications from the first part of the kernel. Not implemented yet.
+  clarifications from the first part of the kernel. Implemented on `cuda`
+  by the driver (see Added).
 - Phase 1 spec corrected and clarified after the first implementation
   (spec §13): a few quoted measurements fixed with no threshold changed;
   the details the implementation had to assume are written down for the
@@ -109,7 +125,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its acceptance test T24 on `cpu`; T17 asserts the FP64 `cpu` attempts to
   `max(2, 1 %)` of the spec's measured values; the T16(a) L batch perturbs
   `Omega` so that no two members are alike. T19's changed device comparison
-  is not implemented: it needs the `cuda` kernel (spec §11 step 6).
+  came with the `cuda` driver (see Added).
 - `BatchResult.y` is typed `np.ndarray | None` (it is `None` with
   `save_state=False`), and the backend registry is keyed by method:
   `omnitool.backends.available(method)` and `get(name, method)`. The `cuda`

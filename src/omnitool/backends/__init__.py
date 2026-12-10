@@ -20,7 +20,16 @@ from typing import NamedTuple
 
 import numpy as np
 
-__all__ = ["KNOWN", "METHODS", "ChunkResult", "available", "get", "get_group_sums"]
+__all__ = [
+    "KNOWN",
+    "METHODS",
+    "ChunkResult",
+    "available",
+    "available_group_sums",
+    "get",
+    "get_group_sums",
+    "has_bounded_launches",
+]
 
 KNOWN: tuple[str, ...] = ("cpu", "cuda")
 """Backend names the spec reserves. ``cudasim`` is deferred by ADR 0005."""
@@ -33,9 +42,6 @@ _ENTRY_POINTS: dict[tuple[str, str], tuple[str, str]] = {
     ("cpu", "dopri5"): ("omnitool.backends.cpu", "solve_batch_cpu"),
     ("cpu", "rodas5p"): ("omnitool.backends.cpu", "solve_rodas5p_cpu"),
     ("cuda", "dopri5"): ("omnitool.backends.cuda", "solve_batch_cuda"),
-    # Registered ahead of its driver loop (Phase 1 spec §11, step 6): the entry point
-    # raises NotImplementedError, and the registration is what runs the Rodas5P tests
-    # on cuda, where those that need solve_batch fail until the driver exists.
     ("cuda", "rodas5p"): ("omnitool.backends.cuda_rodas5p", "solve_rodas5p_cuda"),
 }
 
@@ -43,6 +49,9 @@ _ENTRY_POINTS: dict[tuple[str, str], tuple[str, str]] = {
 _GROUP_SUMS: dict[str, tuple[str, str]] = {
     "cpu": ("omnitool.backends.cpu", "group_sums_cpu"),
 }
+
+# Pairs whose entry point takes ``max_launch_steps`` (Phase 1 spec §4.3, ADR 0016).
+_BOUNDED_LAUNCHES: frozenset[tuple[str, str]] = frozenset({("cuda", "rodas5p")})
 
 
 class ChunkResult(NamedTuple):
@@ -71,8 +80,13 @@ class ChunkResult(NamedTuple):
     n_solve: np.ndarray
     """``(n,)`` int32; zero for DOPRI5."""
     seconds: float
-    """Wall time of the chunk's launch: on ``cpu`` the member loop; on ``cuda``
-    from just before the kernel launch to just after the stream synchronisation."""
+    """Wall time of the chunk's launches: on ``cpu`` the member loop; on ``cuda``
+    from just before the first kernel launch to just after the last stream
+    synchronisation."""
+    launch_seconds: tuple[float, ...] | None = None
+    """Wall time of each launch of the chunk, in order (Phase 1 spec §4.3). ``None``
+    from an entry point that makes one launch per chunk: the launch then lasted
+    ``seconds``, and a chunk without members had none."""
 
 
 def _check_names(name: str, method: str) -> None:
@@ -109,6 +123,23 @@ def get(name: str, method: str = "dopri5") -> Callable[..., ChunkResult]:
         )
     module, attr = _ENTRY_POINTS[(name, method)]
     return getattr(import_module(module), attr)
+
+
+def has_bounded_launches(name: str, method: str) -> bool:
+    """Whether the entry point of ``method`` on ``name`` takes ``max_launch_steps``.
+
+    Such an entry point is called with the keyword ``max_launch_steps`` (an
+    ``int`` or ``None``) and returns the time of each launch in
+    ``ChunkResult.launch_seconds`` (Phase 1 spec §4.3, ADR 0016). ``cpu`` has
+    no launches, and DOPRI5 does not take the argument.
+    """
+    _check_names(name, method)
+    return (name, method) in _BOUNDED_LAUNCHES
+
+
+def available_group_sums() -> tuple[str, ...]:
+    """Backends that have group sums in this checkout, in ``KNOWN`` order."""
+    return tuple(name for name in KNOWN if name in _GROUP_SUMS)
 
 
 def get_group_sums(name: str) -> Callable[..., np.ndarray]:
