@@ -4,7 +4,7 @@
   amended 2026-11-30 to add member chunking (ADR 0014); corrected and
   clarified 2026-12-02 after the first implementation (§13); amended
   2026-12-09 for bounded launches (ADR 0016) and the other points of §14
-  (ruling of 2026-12-09)
+  (ruling of 2026-12-09); amended 2026-12-10 after the driver (§15)
 - Governing ADRs: 0001–0003 (scope, precision, verification), 0004–0005
   (backend), 0006 (Phase 1 scope), 0007 (Rodas5P), 0008 (LU), 0009
   (`AffineProblem`), 0010 (scheduling), 0011 (baselines), 0012 (outputs),
@@ -222,6 +222,9 @@ sentinel step size.
 `max_steps` counts accepted plus rejected attempts. A member stops with
 `STEP_TOO_SMALL` when `|h| < 16 * eps * max(|t|, 1)`; the floor is tested on
 the controller's step, before any adjustment to a save time or to `t_end`.
+Before each attempt a member is tested in this order: `SUCCESS` when
+`t >= t_end`, then `MAX_STEPS`, then the step floor, and on a device the
+bound of the launch last (§4.3).
 The attempt in which a member fails is counted in `n_rejected`; `n_lu`,
 `n_solve` and `n_fev` of a member that does not finish `SUCCESS` are not
 specified.
@@ -242,7 +245,10 @@ Two modes.
 
 **`"clip"` (default for Rodas5P).** Let `t_s` be the next unreached save
 time. If `t + 1.01 h >= t_s`, the step is adjusted to land exactly on
-`t_s` and `y_{n+1}` is written there. If an adjusted step is accepted and
+`t_s` and `y_{n+1}` is written there, and also at every further save time
+that is not beyond `t_s` in the run's precision: save times that are
+distinct in float64 can coincide after the cast, and each of them gets the
+value. If an adjusted step is accepted and
 did not follow a rejection, the next step is `max(h_new, h_before)` where
 `h_before` is the step the controller had proposed. A step counts as
 adjusted whenever the condition holds, also when it already ends on `t_s`.
@@ -540,8 +546,9 @@ the workstation's display GPU, where every launch must stay under 0.75 s:
 at FP64 the T14 runs of problem D at `(1e-10, 1e-14)` need 504, 3168, 5928,
 8913 and 12173 step attempts for the five shifts, and L with `Delta = 200`
 at `(1e-10, 1e-12)` needs 17517 (measured on `cpu`). One attempt of the
-15-state kernel takes 0.335 ms there in FP64 and 0.033 ms at 3 states
-(measured in step 6), so 256 attempts are about 0.09 s. Tests that pass
+15-state driver takes 0.31 ms there in FP64 with a full block and 0.028 ms
+at 3 states, and a launch of 256 attempts 79 ms and 7 ms (measured in step
+6). Tests that pass
 `groups` are parameterised over the backends that implement group sums.
 
 **T10 — Tableau identities** (precision-independent, exact `Fraction`
@@ -676,8 +683,8 @@ backend that has group sums. In each run
 `[max(1, ceil(a_j / K)), ceil(a_j / K) + 1]` with `a_j` the largest attempt
 count in chunk `j`; it is exactly 1 with `None`, and on `cpu` with any
 value. (The unbounded run of this batch is the longest launch any test
-makes on a device: 404 attempts at FP64, measured on `cpu`, predicted at
-0.14 s on the workstation.) `max_launch_steps` of 0, −1, 2.5 or `True` raises
+makes on a device: 404 attempts at FP64, measured at 79 ms on the
+workstation.) `max_launch_steps` of 0, −1, 2.5 or `True` raises
 `ValueError`; with `method="dopri5"` it raises `NotImplementedError`.
 
 **T17 — Step, evaluation and factorisation counts** (FP64 `(1e-7, 1e-9)`;
@@ -724,7 +731,12 @@ one-state problem `a0 = [[v]]`, `n_coeff = 0`, with `fixed_step = 0.5` and
 `v = 1 / (0.5 * γ)` computed in the run's precision, returns
 `SINGULAR_MATRIX` with no accepted step. L with `Omega = 0` (a member
 exactly at rest) returns `SUCCESS` at both precisions with `y == y0` at
-every save time. The `IntEnum` equals the header.
+every save time. L with `Delta = 2` on `t_span = (0, 1)` at FP32
+`(1e-4, 1e-6)`, with the save times `(0, 0.5, 0.5 + 1e-9, 1)` and with
+`(0, 0.5, 1 − 1e-9, 1)`, two of which coincide after the cast, returns
+`SUCCESS` in both save modes with every row finite and the two coinciding
+rows bitwise equal (§3.6; measured on `cpu`: 7 attempts in `"clip"`, 6 in
+`"dense"`). The `IntEnum` equals the header.
 
 **T19 — CPU reference independence and GPU-vs-CPU agreement.** The NumPy
 reference imports only `numpy` and the tableau module; a test asserts that
@@ -736,9 +748,12 @@ device backend agrees with `cpu` to `max|Δy| <= 2 * K * unit` and
 in T14: at the interpolated save times two host implementations of this
 spec differ by up to 9.1 units at FP32. Bitwise
 equality across backends is not asserted. (These two bounds carry over
-Phase 0's form with a wider count allowance for the different LU; they
-could not be calibrated without a device and are confirmed or reported on
-the first `cuda` run.)
+Phase 0's form with a wider count allowance for the different LU. They
+could not be calibrated without a device; the first `cuda` run confirmed
+them. Measured on the workstation's RTX 4090: at FP64 the attempts are
+equal in all 60 runs and the gap is at most 2.3e-4 of its bound; at FP32
+the gap is at most 0.036 of its bound and the attempt difference at most
+0.52 of its allowance.)
 
 **T20 — Factor-and-solve** (both precisions, through the test entry point;
 on `cpu` this exercises `numpy.linalg.solve`). For every matrix `M` and
@@ -967,3 +982,19 @@ solution" are those of the system as cast to the run's precision (T20).
 block raises `ValueError` on every backend (§2; `cpu` accepts it today);
 tests that pass `groups` are parameterised over the backends that have
 group sums, so that step 6 can finish before step 7 (§8, §11).
+
+## 15. Amendment of 2026-12-10
+
+After the second part of step 6 (the driver with bounded launches, commit
+`58e2eb8`). No threshold changed.
+
+**Ruled by the spec owner on 2026-12-10:** save times that coincide in the
+run's precision are all written with the step end (§3.6), with a case in
+T18. The `cpu` reference already does this; the kernel has yet to follow.
+
+**Clarified:** the order of the tests before an attempt (§3.4), which both
+backends follow.
+
+**Measured in step 6 and put in place of predictions:** the time of an
+attempt and of a 256-attempt launch (§8), the unbounded launch of T16(f),
+and the two bounds of T19, which the first `cuda` run confirmed.
