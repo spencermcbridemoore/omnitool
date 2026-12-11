@@ -152,6 +152,52 @@ def test_member_at_rest(rodas5p_backend: str, precision: str, delta: float) -> N
     )
 
 
+@pytest.mark.parametrize("save_mode", ["clip", "dense"])
+@pytest.mark.parametrize(
+    ("t_save", "pair"),
+    [
+        pytest.param((0.0, 0.5, 0.5 + 1e-9, 1.0), (1, 2), id="in_the_middle"),
+        pytest.param((0.0, 0.5, 1.0 - 1e-9, 1.0), (2, 3), id="at_the_end"),
+    ],
+)
+def test_save_times_that_coincide_in_the_runs_precision(
+    rodas5p_backend: str, t_save: tuple[float, ...], pair: tuple[int, int], save_mode: str
+) -> None:
+    """Spec T18 and §3.6: distinct in float64, equal after the cast to FP32.
+
+    L with ``Delta = 2`` on ``t_span = (0, 1)`` at FP32 ``(1e-4, 1e-6)``:
+    ``SUCCESS`` in both save modes, every row finite, and the two coinciding
+    rows bitwise equal. The attempt counts (the spec measured 7 in ``"clip"``
+    and 6 in ``"dense"`` on ``cpu``) are printed, not asserted.
+    """
+    case = L_BY_DELTA[2.0]
+    grid = np.array(t_save)
+    first, second = pair
+    assert np.all(np.diff(grid) > 0), "the grid is strictly increasing in float64"
+    assert np.float32(grid[first]) == np.float32(grid[second]), "and coincides in float32"
+    res = solve_rodas5p(
+        case.problem,
+        case.y0[None, :],
+        case.params[None, :],
+        t_span=(0.0, 1.0),
+        t_save=grid,
+        rtol=1e-4,
+        atol=1e-6,
+        precision="fp32",
+        backend=rodas5p_backend,
+        save_mode=save_mode,
+    )
+    att = int(res.n_accepted[0]) + int(res.n_rejected[0])
+    print(f"\nT18 coinciding save times {t_save} {save_mode} on {rodas5p_backend}: {att} attempts")
+    assert res.status[0] == Status.SUCCESS, f"status {Status(res.status[0]).name}"
+    assert res.y is not None
+    assert res.y.dtype == np.float32
+    assert np.all(np.isfinite(res.y[0])), f"rows with a non-finite entry: {res.y[0]}"
+    assert res.y[0, first].tobytes() == res.y[0, second].tobytes(), (
+        f"rows {first} and {second} differ: {res.y[0, first]} and {res.y[0, second]}"
+    )
+
+
 def test_reference_constants_match_enum() -> None:
     names = ("NOT_RUN", "SUCCESS", "MAX_STEPS", "STEP_TOO_SMALL", "NON_FINITE", "SINGULAR_MATRIX")
     assert {n: getattr(ref, n) for n in names} == {s.name: int(s) for s in Status}

@@ -102,6 +102,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Rodas5P on `cuda`, `"clip"` mode: save times that are distinct in float64
+  and coincide in the run's precision are all written with the step end, as
+  on `cpu` (spec §3.6, §15, a new case in T18); before, such a grid ended a
+  member `NON_FINITE` or left the coinciding row NaN.
 - A non-finite entry of `a0`, `c0`, `b` or `d` of an `AffineProblem` now
   raises `ValueError` on every backend (spec §2): the blocks become
   constants of the kernel source. `cpu` used to run such a problem.

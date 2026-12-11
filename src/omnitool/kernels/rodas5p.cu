@@ -770,9 +770,13 @@ extern "C" __global__ void rodas5p_solve(int n_members, int n_save, int resume,
             n_accepted += 1;
             if (save_mode == SAVE_MODE_CLIP) {
                 if (adjusted) {
-                    /* every saved value is a step endpoint */
-                    save_point(save_idx, m, n_members, save_state, y_new, out_d, obs_d);
-                    ++save_idx;
+                    /* Every saved value is a step endpoint. The step landed on
+                     * t_save[save_idx]; save times that coincide with it in
+                     * real_t are reached with it and get the same value. */
+                    while (save_idx < n_save && t_save[save_idx] <= t_new) {
+                        save_point(save_idx, m, n_members, save_state, y_new, out_d, obs_d);
+                        ++save_idx;
+                    }
                 }
             } else if (save_idx < n_save && t_save[save_idx] <= t_new) {
                 dense_coefficients(u, k);
