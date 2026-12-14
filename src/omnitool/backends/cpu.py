@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from omnitool.backends import ChunkResult
+from omnitool.backends import ChunkResult, GroupSums
 from omnitool.problem import AffineProblem, Problem
 from omnitool.reference import dopri5_numpy as ref
 from omnitool.reference import rodas5p_numpy as ref_rodas5p
@@ -189,7 +189,7 @@ def solve_rodas5p_cpu(
 
 def group_sums_cpu(
     obs: np.ndarray, groups: np.ndarray, weights: np.ndarray, n_groups: int
-) -> np.ndarray:
+) -> GroupSums:
     """``obs_grouped[g] = sum_m weights[m] * obs[m]`` over the members of group ``g``.
 
     ``obs`` is ``(n_members, n_save, n_obs)`` in the caller's member order.
@@ -197,8 +197,14 @@ def group_sums_cpu(
     group in increasing caller index, the order of the device kernel (spec
     §4.4, ADR 0012); a member whose status is not ``SUCCESS`` contributes its
     NaN. A group without members is zero.
+
+    Returns the sums with the wall time of the loop over the members; a
+    batch without members has no loop and its time is exactly 0.
     """
     out = np.zeros((n_groups, obs.shape[1], obs.shape[2]), dtype=obs.dtype)
+    if obs.shape[0] == 0:
+        return GroupSums(out, 0.0)
+    start = time.perf_counter()
     for m in range(obs.shape[0]):
         out[groups[m]] += weights[m] * obs[m]
-    return out
+    return GroupSums(out, time.perf_counter() - start)

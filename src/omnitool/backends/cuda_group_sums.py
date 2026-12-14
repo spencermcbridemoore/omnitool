@@ -25,13 +25,14 @@ CuPy is imported lazily so the package imports without it.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
 
 from omnitool import kernels
-from omnitool.backends import nvrtc
+from omnitool.backends import GroupSums, nvrtc
 from omnitool.backends.cuda import THREADS_PER_BLOCK, _cupy, _grid
 
 __all__ = ["DeviceObservables", "chunk_layout", "group_sums_cuda", "member_lists"]
@@ -237,7 +238,7 @@ def group_sums_cuda(
     groups: np.ndarray,
     weights: np.ndarray,
     n_groups: int,
-) -> np.ndarray:
+) -> GroupSums:
     """``obs_grouped[g] = sum_m weights[m] * obs[m]`` over the members of group ``g``.
 
     ``obs`` is the batch's :class:`DeviceObservables`, made for ``n_groups``
@@ -248,13 +249,16 @@ def group_sums_cuda(
     ``(n_members,)`` in the dtype of the observables, both in the caller's
     member order; nothing is cast.
 
-    Returns ``(n_groups, n_save, n_obs)`` in that dtype. Each element is
-    accumulated on the device, sequentially over the members of its group in
-    increasing caller index (spec §4.4, ADR 0012), in one launch with one
-    thread per element. A member whose status is not ``SUCCESS`` contributes
-    its NaN; a group without members is zero. Without members or without
-    groups nothing is launched, and a host array then reaches neither CuPy
-    nor the device.
+    Returns the sums, ``(n_groups, n_save, n_obs)`` in that dtype, with the
+    wall time of the launch. Each element is accumulated on the device,
+    sequentially over the members of its group in increasing caller index
+    (spec §4.4, ADR 0012), in one launch with one thread per element. A
+    member whose status is not ``SUCCESS`` contributes its NaN; a group
+    without members is zero. The time runs from just before the launch,
+    after the uploads of the lists and the allocations have been
+    synchronised, to just after the stream synchronisation. Without members
+    or without groups nothing is launched, the time is exactly 0, and a host
+    array then reaches neither CuPy nor the device.
     """
     n_groups = int(n_groups)  # a NumPy integer could wrap in the products below
     if isinstance(obs, DeviceObservables):
@@ -284,7 +288,7 @@ def group_sums_cuda(
             f"weights has dtype {w.dtype}, the observables are {np.dtype(dtype).name}"
         )
     if n_out == 0 or n_members == 0:
-        return np.zeros((n_groups, n_save, n_obs), dtype=dtype)
+        return GroupSums(np.zeros((n_groups, n_save, n_obs), dtype=dtype), 0.0)
 
     cp = _cupy()
     kept = DeviceObservables.from_host(host, n_groups) if host is not None else obs
@@ -296,6 +300,10 @@ def group_sums_cuda(
     weights_d = cp.asarray(np.ascontiguousarray(w[listed]))
     # Group-fastest, [n_rows, n_groups]; every element is written by its own thread.
     out_d = cp.full(n_out, cp.nan, dtype=dtype)
+    # Uploads and allocations finish before the timer starts (spec §4.4).
+    stream = cp.cuda.get_current_stream()
+    stream.synchronize()
+    start = time.perf_counter()
     kernel(
         _grid(n_out),
         (THREADS_PER_BLOCK,),
@@ -310,7 +318,9 @@ def group_sums_cuda(
             out_d,
         ),
     )
-    cp.cuda.get_current_stream().synchronize()
-    return np.ascontiguousarray(
+    stream.synchronize()
+    seconds = time.perf_counter() - start
+    sums = np.ascontiguousarray(
         cp.asnumpy(out_d).reshape(n_save, n_obs, n_groups).transpose(2, 0, 1)
     )
+    return GroupSums(sums, seconds)

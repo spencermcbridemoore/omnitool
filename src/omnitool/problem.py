@@ -122,3 +122,7 @@ class BatchResult:
     launch_seconds: np.ndarray
     """``(n_launches,)`` float64: wall time of every launch of the batch, in order;
     its length is the sum of ``chunk_launches`` (Phase 1 spec §4.3)."""
+    group_sum_seconds: float
+    """Wall time of the group sums (Phase 1 spec §4.4): on ``cuda`` from just before
+    the group-sum launch to just after the synchronisation, on ``cpu`` the host loop;
+    exactly 0 without ``groups`` and for a batch without members."""

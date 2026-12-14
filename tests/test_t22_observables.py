@@ -7,6 +7,8 @@ On the D batch of T16(a), both precisions, with T22's random ``W`` of shape
   float64 from the returned ``y`` and the ``W`` actually passed;
 - ``obs`` with ``save_state=False`` is bitwise equal to ``obs`` with
   ``save_state=True``, and ``result.y is None``;
+- ``group_sum_seconds`` is finite and positive with ``groups`` and exactly 0
+  without;
 - with ``groups = i mod 4`` and weights uniform on ``[0, 1)`` (seed 1):
   ``obs_grouped`` is bitwise independent of ``sort_key``; it equals a
   sequential float64 host sum in caller order to
@@ -70,6 +72,8 @@ def test_t22_observables_on_d_batch(rodas5p_backend: str, precision: str) -> Non
     assert full.y is not None
     assert full.obs is not None
     assert full.obs_grouped is None
+    assert isinstance(full.group_sum_seconds, float)
+    assert full.group_sum_seconds == 0.0  # without groups: exactly 0 (spec T22)
     assert full.obs.shape == (br.N_MEMBERS, batch.t_save.shape[0], 2)
     assert full.obs.dtype == np.dtype(dtype)
 
@@ -86,6 +90,7 @@ def test_t22_observables_on_d_batch(rodas5p_backend: str, precision: str) -> Non
     no_state = br.solve(batch, rodas5p_backend, precision, observables=w, save_state=False)
     assert no_state.y is None
     assert no_state.obs is not None
+    assert no_state.group_sum_seconds == 0.0
     assert np.array_equal(no_state.obs, full.obs), "obs depends on save_state"
     for name in br.PER_MEMBER:
         if name not in ("y", "obs"):
@@ -108,10 +113,16 @@ def test_t22_group_sums_on_d_batch(group_sum_backend: str, precision: str) -> No
     assert full.obs_grouped is not None
     assert full.obs_grouped.shape == (br.N_GROUPS, batch.t_save.shape[0], 2)
     assert full.obs_grouped.dtype == np.dtype(dtype)
+    # With groups: finite and positive (spec T22).
+    assert isinstance(full.group_sum_seconds, float)
+    assert np.isfinite(full.group_sum_seconds)
+    assert full.group_sum_seconds > 0.0
 
     # obs_grouped is bitwise independent of sort_key.
     by_shift = br.solve(batch, group_sum_backend, precision, sort_key=batch.shift, **out)
     assert by_shift.obs_grouped is not None
+    assert np.isfinite(by_shift.group_sum_seconds)
+    assert by_shift.group_sum_seconds > 0.0
     assert by_shift.obs_grouped.dtype == full.obs_grouped.dtype
     assert by_shift.obs_grouped.shape == full.obs_grouped.shape
     assert by_shift.obs_grouped.tobytes() == full.obs_grouped.tobytes(), (
@@ -131,6 +142,8 @@ def test_t22_group_sums_on_d_batch(group_sum_backend: str, precision: str) -> No
     perm = np.random.default_rng(0).permutation(br.N_MEMBERS)
     permuted = br.solve(batch, group_sum_backend, precision, perm=perm, **out)
     assert permuted.obs_grouped is not None
+    assert np.isfinite(permuted.group_sum_seconds)
+    assert permuted.group_sum_seconds > 0.0
     perm_diff = np.abs(
         permuted.obs_grouped.astype(np.float64) - full.obs_grouped.astype(np.float64)
     )
@@ -139,7 +152,9 @@ def test_t22_group_sums_on_d_batch(group_sum_backend: str, precision: str) -> No
         f"T22 {precision} on {group_sum_backend}: obs_grouped vs host sum {host_ratio:.3g}, "
         f"after a permutation "
         f"{perm_ratio:.3g} of n_g * eps * sum|w obs| "
-        f"(n_g = {int(sizes[0])}; spec 0.006 for 561-member sums)"
+        f"(n_g = {int(sizes[0])}; spec 0.006 for 561-member sums); group_sum_seconds "
+        f"{1e6 * full.group_sum_seconds:.1f}, {1e6 * by_shift.group_sum_seconds:.1f} and "
+        f"{1e6 * permuted.group_sum_seconds:.1f} us"
     )
     assert perm_ratio <= 1.0, f"permuted obs_grouped: {perm_ratio:.3g} of n_g * eps * sum|w obs|"
 

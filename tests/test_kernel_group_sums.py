@@ -56,6 +56,13 @@ def _bitwise(a: np.ndarray, b: np.ndarray) -> bool:
     return a.dtype == b.dtype and a.shape == b.shape and a.tobytes() == b.tobytes()
 
 
+def _sums(
+    obs: np.ndarray | dev.DeviceObservables, groups: np.ndarray, weights: np.ndarray, n_groups: int
+) -> np.ndarray:
+    """The sums of :func:`group_sums_cuda`, without their wall time."""
+    return dev.group_sums_cuda(obs, groups, weights, n_groups).obs_grouped
+
+
 def _groups(rng: np.random.Generator) -> np.ndarray:
     """``N_MEMBERS`` group numbers: one group empty, one larger than a block, none in order."""
     groups = rng.integers(1, N_GROUPS, N_MEMBERS)
@@ -239,12 +246,15 @@ def test_no_member_or_no_group_launches_nothing(dtype: type[np.floating]) -> Non
     none = dev.group_sums_cuda(
         np.zeros((0, 3, 2), dtype=dtype), np.zeros(0, dtype=np.int64), np.zeros(0, dtype=dtype), 5
     )
-    assert _bitwise(none, np.zeros((5, 3, 2), dtype=dtype))
+    assert _bitwise(none.obs_grouped, np.zeros((5, 3, 2), dtype=dtype))
+    assert isinstance(none.seconds, float)
+    assert none.seconds == 0.0  # nothing was launched: exactly 0 (spec §4.4)
     no_group = dev.group_sums_cuda(
         np.zeros((0, 3, 2), dtype=dtype), np.zeros(0, dtype=np.int64), np.zeros(0, dtype=dtype), 0
     )
-    assert no_group.shape == (0, 3, 2)
-    assert no_group.dtype == np.dtype(dtype)
+    assert no_group.obs_grouped.shape == (0, 3, 2)
+    assert no_group.obs_grouped.dtype == np.dtype(dtype)
+    assert no_group.seconds == 0.0
 
 
 # --------------------------------------------------------------------------
@@ -343,13 +353,17 @@ def test_every_thread_reads_its_own_members_weights_and_rows(device: str, precis
     small = np.arange(N_GROUPS) != BIG_GROUP
     assert np.max(bound[small]) < 1.0
 
-    first = dev.group_sums_cuda(obs, groups, weights, N_GROUPS)
+    timed = dev.group_sums_cuda(obs, groups, weights, N_GROUPS)
+    assert isinstance(timed.seconds, float)
+    assert np.isfinite(timed.seconds)
+    assert timed.seconds > 0.0  # the wall time of the launch (spec §4.4)
+    first = timed.obs_grouped
     assert first.shape == exact.shape
     assert first.dtype == np.dtype(dtype)
     assert np.all(np.abs(first.astype(np.float64) - exact) <= bound)
     assert np.all(first[EMPTY_GROUP] == 0)  # a group without members gives zero
     for what, chunks in _launch_orders(rng).items():
-        got = dev.group_sums_cuda(_kept(obs, chunks), groups, weights, N_GROUPS)
+        got = _sums(_kept(obs, chunks), groups, weights, N_GROUPS)
         assert _bitwise(got, first), what
 
     # The store was made for N_GROUPS groups: another number is refused, not launched.
@@ -411,12 +425,12 @@ def test_sum_runs_in_increasing_caller_index(device: str, precision: str) -> Non
         first_units[g] = units[np.flatnonzero(triple_group == g)[0]]
     assert np.count_nonzero(first_units) == (N_GROUPS - 1) * N_SAVE * N_OBS
 
-    assert np.array_equal(dev.group_sums_cuda(obs, groups, ones, N_GROUPS), zero), "host array"
+    assert np.array_equal(_sums(obs, groups, ones, N_GROUPS), zero), "host array"
     for what, chunks in _launch_orders(rng).items():
-        got = dev.group_sums_cuda(_kept(obs, chunks), groups, ones, N_GROUPS)
+        got = _sums(_kept(obs, chunks), groups, ones, N_GROUPS)
         assert np.array_equal(got, zero), what
 
-    backwards = dev.group_sums_cuda(obs[::-1].copy(), groups[::-1].copy(), ones, N_GROUPS)
+    backwards = _sums(obs[::-1].copy(), groups[::-1].copy(), ones, N_GROUPS)
     assert np.array_equal(backwards, first_units)
 
 
@@ -449,7 +463,7 @@ def test_weighted_sums_agree_with_the_host_and_do_not_see_the_layout(
         absolute[groups[m]] += np.abs(w64[m] * obs64[m])
     bound = _bound(groups, absolute, dtype)
 
-    first = dev.group_sums_cuda(obs, groups, weights, N_GROUPS)
+    first = _sums(obs, groups, weights, N_GROUPS)
     assert np.all(first[EMPTY_GROUP] == 0)
     error = np.abs(first.astype(np.float64) - host)
     assert np.all(error <= bound)
@@ -457,7 +471,7 @@ def test_weighted_sums_agree_with_the_host_and_do_not_see_the_layout(
     ratio = float(np.max(error[filled] / bound[filled]))
     print(f"\ngroup sums {precision}: {ratio:.3g} of n_g * eps * sum|w obs| from the host sum")
     for what, chunks in _launch_orders(rng).items():
-        got = dev.group_sums_cuda(_kept(obs, chunks), groups, weights, N_GROUPS)
+        got = _sums(_kept(obs, chunks), groups, weights, N_GROUPS)
         assert _bitwise(got, first), what
 
 
@@ -471,7 +485,7 @@ def test_nan_stays_in_its_group_and_rows(device: str, precision: str) -> None:
     failed = int(np.flatnonzero(groups == 2)[0])
     obs[failed, 3:] = np.nan  # the save times the member did not reach
     chunks = _launch_orders(rng)["shuffled, chunks of 128"]
-    got = dev.group_sums_cuda(_kept(obs, chunks), groups, weights, N_GROUPS)
+    got = _sums(_kept(obs, chunks), groups, weights, N_GROUPS)
     assert np.all(np.isnan(got[2, 3:]))
     assert np.all(np.isfinite(got[2, :3]))
     others = np.arange(N_GROUPS) != 2

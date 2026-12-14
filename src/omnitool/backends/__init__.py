@@ -24,6 +24,7 @@ __all__ = [
     "KNOWN",
     "METHODS",
     "ChunkResult",
+    "GroupSums",
     "available",
     "available_group_sums",
     "get",
@@ -98,6 +99,18 @@ class ChunkResult(NamedTuple):
     ``seconds``, and a chunk without members had none."""
 
 
+class GroupSums(NamedTuple):
+    """What a backend's group-sum function returns (internal; Phase 1 spec §4.4)."""
+
+    obs_grouped: np.ndarray
+    """``(n_groups, n_save, n_obs)`` in the dtype of the observables."""
+    seconds: float
+    """Wall time of the group sums: on ``cpu`` the host loop; on ``cuda`` from just
+    before the launch, after the uploads and allocations have been synchronised, to
+    just after the stream synchronisation. Exactly 0 when nothing was summed: a
+    batch without members."""
+
+
 def _check_names(name: str, method: str) -> None:
     if name not in KNOWN:
         raise ValueError(f"backend must be one of {KNOWN}, got {name!r}")
@@ -151,11 +164,12 @@ def available_group_sums() -> tuple[str, ...]:
     return tuple(name for name in KNOWN if name in _GROUP_SUMS)
 
 
-def get_group_sums(name: str) -> Callable[..., np.ndarray]:
+def get_group_sums(name: str) -> Callable[..., GroupSums]:
     """Return the group-sum function of backend ``name``, or raise.
 
     The function is called as ``group_sums(obs, groups, weights, n_groups)``
-    and returns ``(n_groups, n_save, n_obs)`` in the dtype of ``obs``.
+    and returns a :class:`GroupSums`: the sums, ``(n_groups, n_save, n_obs)``
+    in the dtype of ``obs``, and their wall time.
     ``obs`` is the host array ``(n_members, n_save, n_obs)`` in the caller's
     member order or, on a backend that has one, the batch's observable
     store (:func:`get_observable_store`). ``ValueError`` for an unknown

@@ -279,6 +279,15 @@ def solve_batch(
                 f"observables must have shape (n_obs, {n_state}) with n_obs >= 1, "
                 f"got {obs_arr.shape}"
             )
+        # W becomes constants of the kernel source in the run's precision (spec §2,
+        # §4.4), so, as for the blocks, it is the cast values that must be finite.
+        with np.errstate(over="ignore"):
+            obs_cast = np.asarray(obs_arr, dtype=np.float64).astype(dtype)
+        if not np.all(np.isfinite(obs_cast)):
+            raise ValueError(
+                f"observables must be finite as {dtype.__name__}: they become constants "
+                "of the kernel source"
+            )
     if not save_state and observables is None:
         raise ValueError("save_state=False needs observables")
     if groups is not None and observables is None:
@@ -398,11 +407,14 @@ def solve_batch(
     utilisation = scheduling.lane_utilisation(attempts[order])
 
     obs_grouped = None
+    group_sum_seconds = 0.0
     if groups_arr is not None:
         assert obs is not None
         assert group_sums is not None
         w = np.ones(n_members, dtype=dtype) if weights_c is None else weights_c
-        obs_grouped = group_sums(obs if kept is None else kept, groups_arr, w, n_groups)
+        sums = group_sums(obs if kept is None else kept, groups_arr, w, n_groups)
+        obs_grouped = sums.obs_grouped
+        group_sum_seconds = float(sums.seconds)
 
     return BatchResult(
         y=y,
@@ -419,4 +431,5 @@ def solve_batch(
         chunk_seconds=chunk_seconds,
         chunk_launches=chunk_launches,
         launch_seconds=np.array(launch_seconds, dtype=np.float64),
+        group_sum_seconds=group_sum_seconds,
     )

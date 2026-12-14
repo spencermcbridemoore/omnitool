@@ -164,6 +164,7 @@ def test_empty_batch_on_cuda_launches_nothing(chunk_size: int | None) -> None:
     assert res.status.shape == (0,)
     assert res.lane_utilisation == 1.0
     assert res.launch_seconds.shape == (0,)
+    assert res.group_sum_seconds == 0.0
     # Without chunk_size there is one chunk, here an empty one; with it there is none.
     assert res.chunk_launches.tolist() == ([0] if chunk_size is None else [])
 
@@ -181,6 +182,9 @@ def test_empty_batch_with_groups_on_cuda_launches_nothing(chunk_size: int | None
     assert res.obs_grouped.shape == (0, T_SAVE.shape[0], 2)
     assert res.obs_grouped.dtype == np.float64
     assert res.launch_seconds.shape == (0,)
+    # No member, so nothing is summed: exactly 0 (spec §4.4).
+    assert isinstance(res.group_sum_seconds, float)
+    assert res.group_sum_seconds == 0.0
 
 
 # --------------------------------------------------------------------------
@@ -420,6 +424,41 @@ def test_launch_fields_of_an_empty_batch_on_cpu(
     assert res.chunk_seconds.shape == res.chunk_launches.shape
 
 
+@pytest.mark.parametrize("problem", [S2.problem, AFFINE], ids=["Problem", "AffineProblem"])
+def test_group_sum_seconds_is_zero_without_groups(problem: Problem | AffineProblem) -> None:
+    """Spec §2, §4.4: without ``groups`` the field is exactly 0, for both methods."""
+    res = _call(problem)
+    assert isinstance(res.group_sum_seconds, float)
+    assert res.group_sum_seconds == 0.0
+    if isinstance(problem, AffineProblem):
+        observed = _call(problem, observables=np.eye(2))
+        assert observed.obs_grouped is None
+        assert observed.group_sum_seconds == 0.0
+
+
+@pytest.mark.parametrize("weights", [None, np.array([0.5, 1.0, 2.0, 4.0])], ids=["unit", "given"])
+def test_group_sum_seconds_on_cpu(weights: np.ndarray | None) -> None:
+    """Spec §4.4: with ``groups`` it is the time of the host loop, finite and positive."""
+    res = _call(AFFINE, observables=np.eye(2), groups=np.array([0, 1, 0, 1]), weights=weights)
+    assert res.obs_grouped is not None
+    assert isinstance(res.group_sum_seconds, float)
+    assert np.isfinite(res.group_sum_seconds)
+    assert res.group_sum_seconds > 0.0
+
+
+@pytest.mark.parametrize("chunk_size", [None, 32])
+def test_group_sum_seconds_of_an_empty_batch_on_cpu(chunk_size: int | None) -> None:
+    """A batch without members has no host loop: exactly 0, with ``groups`` given."""
+    res = _call(
+        AFFINE, n_members=0, chunk_size=chunk_size, observables=np.eye(2),
+        groups=np.zeros(0, dtype=int),
+    )  # fmt: skip
+    assert res.obs_grouped is not None
+    assert res.obs_grouped.shape == (0, T_SAVE.shape[0], 2)
+    assert isinstance(res.group_sum_seconds, float)
+    assert res.group_sum_seconds == 0.0
+
+
 # --------------------------------------------------------------------------
 # Observables, save_state, groups and weights (§4.4)
 # --------------------------------------------------------------------------
@@ -451,6 +490,53 @@ def test_weights_without_groups_raises() -> None:
 def test_observables_shape_raises(observables: np.ndarray) -> None:
     with pytest.raises(ValueError, match="observables must have shape"):
         _call(AFFINE, observables=observables)
+
+
+@pytest.mark.parametrize("backend_name", backends.KNOWN)
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf], ids=["nan", "inf", "-inf"])
+def test_non_finite_observables_raise_on_every_backend(backend_name: str, bad: float) -> None:
+    """Spec §2: ``W`` becomes constants of the kernel source. Raised in validation.
+
+    So no backend is looked up and, on ``cuda``, nothing reaches a device.
+    """
+    w = np.eye(2)
+    w[1, 0] = bad
+    with pytest.raises(ValueError, match="observables must be finite"):
+        _call(AFFINE, backend=backend_name, observables=w)
+    with pytest.raises(ValueError, match="observables must be finite"):
+        _call(
+            AFFINE, backend=backend_name, observables=w, save_state=False,
+            groups=np.zeros(N_MEMBERS, dtype=int),
+        )  # fmt: skip
+
+
+@pytest.mark.parametrize("backend_name", backends.KNOWN)
+def test_observables_that_overflow_the_runs_precision_raise(
+    backend_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The constants of the kernel source are the observables as cast (spec §2).
+
+    ``-1e39`` is finite in float64 and an infinity in float32: at FP32 it is
+    refused, without the cast's overflow warning and before its lossy-cast
+    warning; at FP64 it passes validation and reaches the backend, which is
+    replaced here so that nothing is solved.
+    """
+    w = np.eye(2)
+    w[0, 1] = -1e39
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match="observables must be finite as float32"):
+            _call(
+                AFFINE, backend=backend_name, precision="fp32", rtol=1e-4, atol=1e-6,
+                observables=w,
+            )  # fmt: skip
+
+    def entry_point(*args: Any, **kwargs: Any) -> None:
+        raise _ReachedTheBackend
+
+    monkeypatch.setattr(backends, "get", lambda name, method="dopri5": entry_point)
+    with pytest.raises(_ReachedTheBackend):
+        _call(AFFINE, backend=backend_name, precision="fp64", observables=w)
 
 
 def test_observables_must_be_real() -> None:

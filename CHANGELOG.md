@@ -101,6 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run on both backends, T16(e) and T16(f) each as one test again, and
   `tests/test_kernel_group_sums.py` covers the templater and the layout of
   the device arrays.
+- `BatchResult.group_sum_seconds` (spec §2, §4.4, §16): the wall time of the
+  group sums, on `cuda` from just before the group-sum launch to just after
+  the synchronisation, on `cpu` the host loop; exactly 0 without `groups`
+  and for a batch without members.
 
 - The optional extra `omnitool[rydiqule]` (pins `rydiqule==2.1.3`) and the
   extraction half of the RydIQule adapter, `omnitool.adapters.rydiqule`:
@@ -121,6 +125,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and coincide in the run's precision are all written with the step end, as
   on `cpu` (spec §3.6, §15, a new case in T18); before, such a grid ended a
   member `NON_FINITE` or left the coinciding row NaN.
+- A non-finite entry of `observables` now raises `ValueError` in the
+  validation of `solve_batch`, on every backend and as cast to the run's
+  precision (spec §2, §16): `W` becomes constants of the kernel source.
+  `cuda` raised it from the templater inside the first chunk; `cpu` ran.
 - A non-finite entry of `a0`, `c0`, `b` or `d` of an `AffineProblem` now
   raises `ValueError` on every backend (spec §2): the blocks become
   constants of the kernel source. `cpu` used to run such a problem.
