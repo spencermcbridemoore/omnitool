@@ -86,6 +86,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the device half of T19 (`tests/test_t19_cross_backend_rodas5p.py`). Tests
   that pass `groups` run on the backends that have group sums, which on
   `cuda` are step 7.
+- Group sums on `cuda` (spec §11 step 7, §4.4, ADR 0012):
+  `solve_batch(..., groups=, weights=, backend="cuda")` returns
+  `obs_grouped`, where it raised `NotImplementedError`. With `groups` the
+  per-member observables of the whole batch stay in one device array, which
+  the launches of every chunk write into, until a second kernel has run
+  once after the last chunk: `kernels/group_sums.cu` (templater
+  `omnitool.kernels.render_group_sums`, wrapper
+  `omnitool.backends.cuda_group_sums`), with one thread per output element
+  that adds its group's members in increasing caller index from a member
+  list made on the host, without atomics. `obs_grouped` is bitwise
+  independent of `sort_key`, `chunk_size` and `max_launch_steps`; `obs` is
+  returned as before. The group-sum assertions of T16(e), T16(f) and T22
+  run on both backends, T16(e) and T16(f) each as one test again, and
+  `tests/test_kernel_group_sums.py` covers the templater and the layout of
+  the device arrays.
 
 - The optional extra `omnitool[rydiqule]` (pins `rydiqule==2.1.3`) and the
   extraction half of the RydIQule adapter, `omnitool.adapters.rydiqule`:

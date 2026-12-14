@@ -7,9 +7,10 @@ DOPRI5 sentence of (e) is in ``tests/test_t16_scheduling_dopri5.py``;
 raise, are in ``tests/test_api_phase1.py``.
 
 The batches, ``W``, groups and weights come from ``tests/batches_rodas5p.py``.
-Assertions that share solves live in one test function. The ``obs_grouped``
-assertions of (e) and (f) pass ``groups`` and so have a test of their own
-over the backends that have group sums (spec §8).
+Assertions that share solves live in one test function. (e) and (f) pass
+``groups``, so they take the ``group_sum_backend`` fixture, over the backends
+that have group sums (spec §8): each asserts its per-member outputs and
+``obs_grouped`` on the same solves, as the spec words it.
 
 On a device backend every solve here carries the launch budget of spec §8
 (``max_launch_steps = 256``) except those of (f), which state their own.
@@ -35,6 +36,16 @@ def _assert_same_members(a: BatchResult, b: BatchResult, what: str) -> None:
             assert y is None, f"{what}: {name}"
             continue
         assert np.array_equal(x, y, equal_nan=True), f"{what}: {name} differs"
+
+
+def _assert_same_group_sums(a: BatchResult, b: BatchResult, what: str) -> None:
+    """``obs_grouped`` holds the same bits in both results."""
+    x, y = a.obs_grouped, b.obs_grouped
+    assert x is not None, what
+    assert y is not None, what
+    assert x.dtype == y.dtype, f"{what}: obs_grouped dtype differs"
+    assert x.shape == y.shape, f"{what}: obs_grouped shape differs"
+    assert x.tobytes() == y.tobytes(), f"{what}: obs_grouped differs"
 
 
 def _unpermute(res: BatchResult, perm: np.ndarray) -> dict[str, np.ndarray | None]:
@@ -132,23 +143,33 @@ LAUNCH_STEPS = (None, 1000, 64, 7)
 BOUNDED_RUNS = tuple((k, chunk) for k in LAUNCH_STEPS for chunk in (None, 32))
 
 
-@pytest.mark.slow
-def test_t16e_chunking_is_bitwise_invisible(rodas5p_backend: str, precision: str) -> None:
-    dtype = br.DTYPES[precision]
-    batch = br.d_batch(dtype)
-    kw = {
+def _t22_outputs(batch: br.RodasBatch, dtype: type[np.floating]) -> dict[str, np.ndarray]:
+    """``sort_key = shift`` with the observables, groups and weights of T22 (spec T16(e), (f))."""
+    return {
         "sort_key": batch.shift,
         "observables": br.observables(batch.problem.n_state, dtype),
+        "groups": br.groups(),
+        "weights": br.weights(dtype),
     }
+
+
+@pytest.mark.slow
+def test_t16e_chunking_is_bitwise_invisible(group_sum_backend: str, precision: str) -> None:
+    dtype = br.DTYPES[precision]
+    batch = br.d_batch(dtype)
+    kw = _t22_outputs(batch, dtype)
     runs = {
-        chunk: br.solve(batch, rodas5p_backend, precision, chunk_size=chunk, **kw)
+        chunk: br.solve(batch, group_sum_backend, precision, chunk_size=chunk, **kw)
         for chunk in CHUNK_SIZES
     }
     base = runs[None]
     assert np.all(base.status == Status.SUCCESS)
+    assert base.obs_grouped is not None
+    assert base.obs_grouped.shape == (br.N_GROUPS, batch.t_save.shape[0], 2)
     for chunk, res in runs.items():
         what = f"chunk_size={chunk}"
         _assert_same_members(base, res, what)
+        _assert_same_group_sums(base, res, what)
         assert res.lane_utilisation == base.lane_utilisation, what
         assert len(res.chunk_seconds) == EXPECTED_CHUNKS[chunk], what
         assert np.all(np.isfinite(res.chunk_seconds)), what
@@ -163,7 +184,9 @@ def _largest_attempts_per_chunk(res: BatchResult, sort_key: np.ndarray, chunk: i
 
 
 @pytest.mark.slow
-def test_t16f_bounded_launches_are_bitwise_invisible(rodas5p_backend: str, precision: str) -> None:
+def test_t16f_bounded_launches_are_bitwise_invisible(
+    group_sum_backend: str, precision: str
+) -> None:
     """Spec T16(f): eight runs, ``max_launch_steps`` by ``chunk_size``, one result.
 
     The run without a bound is the longest launch any test makes on a device:
@@ -171,22 +194,22 @@ def test_t16f_bounded_launches_are_bitwise_invisible(rodas5p_backend: str, preci
     """
     dtype = br.DTYPES[precision]
     batch = br.d_batch(dtype)
-    kw = {
-        "sort_key": batch.shift,
-        "observables": br.observables(batch.problem.n_state, dtype),
-    }
+    kw = _t22_outputs(batch, dtype)
     runs = {
         (k, chunk): br.solve(
-            batch, rodas5p_backend, precision, max_launch_steps=k, chunk_size=chunk, **kw
+            batch, group_sum_backend, precision, max_launch_steps=k, chunk_size=chunk, **kw
         )
         for k, chunk in BOUNDED_RUNS
     }
+    assert len(runs) == 8
     base = runs[(None, None)]
     assert np.all(base.status == Status.SUCCESS)
+    assert base.obs_grouped is not None
     report = []
     for (k, chunk), res in runs.items():
         what = f"max_launch_steps={k}, chunk_size={chunk}"
         _assert_same_members(base, res, what)
+        _assert_same_group_sums(base, res, what)
         assert res.lane_utilisation == base.lane_utilisation, what
 
         assert res.chunk_launches.dtype == np.int32, what
@@ -200,7 +223,7 @@ def test_t16f_bounded_launches_are_bitwise_invisible(rodas5p_backend: str, preci
         assert len(largest) == len(res.chunk_launches), what
         for j, a in enumerate(largest):
             launches = int(res.chunk_launches[j])
-            if k is None or rodas5p_backend == "cpu":
+            if k is None or group_sum_backend == "cpu":
                 assert launches == 1, f"{what}: chunk {j} made {launches} launches"
                 continue
             needed = -(-a // k)  # ceil(a / K)
@@ -212,43 +235,16 @@ def test_t16f_bounded_launches_are_bitwise_invisible(rodas5p_backend: str, preci
             f"K={k}, chunk={chunk}: launches {res.chunk_launches.tolist()} for at most "
             f"{largest} attempts, longest launch {1e3 * float(res.launch_seconds.max()):.2f} ms"
         )
-    print(f"\nT16(f) {precision} on {rodas5p_backend}:\n  " + "\n  ".join(report))
+    print(f"\nT16(f) {precision} on {group_sum_backend}:\n  " + "\n  ".join(report))
 
-
-@pytest.mark.slow
-def test_t16ef_group_sums_do_not_see_chunks_or_launches(
-    group_sum_backend: str, precision: str
-) -> None:
-    """The ``obs_grouped`` half of T16(e) and T16(f), with the groups and weights of T22."""
-    dtype = br.DTYPES[precision]
-    batch = br.d_batch(dtype)
-    kw = {
-        "sort_key": batch.shift,
-        "observables": br.observables(batch.problem.n_state, dtype),
-        "groups": br.groups(),
-        "weights": br.weights(dtype),
-    }
-    # (e): the four chunk sizes, each with the budget every device solve carries
-    # (spec §8). (f): its four bounds, None included, at both of its chunk sizes.
-    runs = {
-        f"chunk_size={chunk}": br.solve(
-            batch, group_sum_backend, precision, chunk_size=chunk, **kw
-        )
-        for chunk in CHUNK_SIZES
-    }
-    runs.update(
-        {
-            f"max_launch_steps={k}, chunk_size={chunk}": br.solve(
-                batch, group_sum_backend, precision, max_launch_steps=k, chunk_size=chunk, **kw
-            )
-            for k, chunk in BOUNDED_RUNS
-        }
-    )
-    assert len(runs) == 12
-    base = runs["chunk_size=None"]
-    assert np.all(base.status == Status.SUCCESS)
-    assert base.obs_grouped is not None
-    for what, res in runs.items():
-        assert res.obs_grouped is not None, what
-        assert np.array_equal(res.obs_grouped, base.obs_grouped, equal_nan=True), what
-        _assert_same_members(base, res, what)
+    # Without groups the observables have a device array per chunk (spec §4.4), not
+    # the batch's: the per-member outputs are the same, here in the run with the
+    # most chunks and launches. No other device test chunks that path.
+    plain = br.solve(
+        batch, group_sum_backend, precision, max_launch_steps=7, chunk_size=32,
+        sort_key=kw["sort_key"], observables=kw["observables"],
+    )  # fmt: skip
+    assert plain.obs_grouped is None
+    _assert_same_members(base, plain, "without groups")
+    assert plain.lane_utilisation == base.lane_utilisation
+    assert plain.chunk_launches.tolist() == runs[(7, 32)].chunk_launches.tolist()

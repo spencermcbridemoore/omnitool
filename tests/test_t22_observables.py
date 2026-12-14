@@ -20,7 +20,7 @@ cast warning for ``observables`` and ``weights``.
 The first two assertions pass no ``groups`` and run on every backend that
 implements Rodas5P. Every test that passes ``groups`` takes the
 ``group_sum_backend`` fixture, over the backends that have group sums (spec
-§8, §11: on ``cuda`` they are step 7 of the order of work).
+§8): ``cpu``, and ``cuda`` since step 7 of the order of work (§11).
 """
 
 from __future__ import annotations
@@ -112,7 +112,9 @@ def test_t22_group_sums_on_d_batch(group_sum_backend: str, precision: str) -> No
     # obs_grouped is bitwise independent of sort_key.
     by_shift = br.solve(batch, group_sum_backend, precision, sort_key=batch.shift, **out)
     assert by_shift.obs_grouped is not None
-    assert np.array_equal(by_shift.obs_grouped, full.obs_grouped), (
+    assert by_shift.obs_grouped.dtype == full.obs_grouped.dtype
+    assert by_shift.obs_grouped.shape == full.obs_grouped.shape
+    assert by_shift.obs_grouped.tobytes() == full.obs_grouped.tobytes(), (
         "obs_grouped depends on sort_key"
     )
 
@@ -134,7 +136,8 @@ def test_t22_group_sums_on_d_batch(group_sum_backend: str, precision: str) -> No
     )
     perm_ratio = _ratio(perm_diff, sum_bound)
     print(
-        f"T22 {precision}: obs_grouped vs host sum {host_ratio:.3g}, after a permutation "
+        f"T22 {precision} on {group_sum_backend}: obs_grouped vs host sum {host_ratio:.3g}, "
+        f"after a permutation "
         f"{perm_ratio:.3g} of n_g * eps * sum|w obs| "
         f"(n_g = {int(sizes[0])}; spec 0.006 for 561-member sums)"
     )

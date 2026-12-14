@@ -77,6 +77,7 @@ def solve_rodas5p_cuda(
     observables: np.ndarray | None,
     save_state: bool,
     max_launch_steps: int | None = None,
+    obs_d: Any | None = None,
 ) -> ChunkResult:
     """Rodas5P on one chunk of members of an ``AffineProblem`` (Phase 1 spec §3, §4).
 
@@ -90,6 +91,14 @@ def solve_rodas5p_cuda(
     and allocations have been synchronised, to just after the last
     synchronisation. A chunk without members launches nothing and touches
     neither CuPy nor the device.
+
+    ``obs_d`` is the chunk's part of the batch's observables when they stay
+    on the device for the group sums (spec §4.4;
+    :meth:`omnitool.backends.cuda_group_sums.DeviceObservables.chunk`): a
+    contiguous device array of ``n_save * n_obs * n_members`` reals, NaN
+    everywhere, that the launches write as ``[n_save, n_obs, n_members]``.
+    Without it the observables have a device array of the chunk's own. Either
+    way the chunk's observables are downloaded into the result.
 
     ``y0``, ``params`` and ``observables`` are already in ``dtype``; the
     shared blocks are cast to it here, without a warning (spec §2).
@@ -108,6 +117,19 @@ def solve_rodas5p_cuda(
     bound = _NO_LAUNCH_BOUND if max_launch_steps is None else min(max_launch_steps, _INT32_MAX)
     if bound < 1:
         raise ValueError(f"max_launch_steps must be a positive integer, got {max_launch_steps!r}")
+    if obs_d is not None:
+        # The launches write n_save * n_obs * n_members reals wherever it points.
+        wanted = n_save * n_obs * n_members
+        if (
+            n_obs == 0
+            or obs_d.dtype != np.dtype(dtype)
+            or obs_d.size != wanted
+            or not obs_d.flags.c_contiguous
+        ):
+            raise ValueError(
+                f"obs_d must be a contiguous device array of {wanted} {np.dtype(dtype).name} "
+                f"values for observables, got {obs_d.size} of dtype {obs_d.dtype}"
+            )
     if n_members == 0:
         none = np.zeros(0, dtype=np.int32)
         return ChunkResult(
@@ -160,11 +182,12 @@ def solve_rodas5p_cuda(
         if save_state
         else cp.zeros(1, dtype=dtype)
     )
-    obs_d = (
-        cp.full((n_save, n_obs, n_members), cp.nan, dtype=dtype)
-        if n_obs
-        else cp.zeros(1, dtype=dtype)
-    )
+    if obs_d is None:
+        obs_d = (
+            cp.full((n_save, n_obs, n_members), cp.nan, dtype=dtype)
+            if n_obs
+            else cp.zeros(1, dtype=dtype)
+        )
 
     def launch(resume: int) -> None:
         kernel(
@@ -231,7 +254,13 @@ def solve_rodas5p_cuda(
 
     return ChunkResult(
         y=np.ascontiguousarray(cp.asnumpy(out_d).transpose(2, 0, 1)) if save_state else None,
-        obs=np.ascontiguousarray(cp.asnumpy(obs_d).transpose(2, 0, 1)) if n_obs else None,
+        obs=(
+            np.ascontiguousarray(
+                cp.asnumpy(obs_d).reshape(n_save, n_obs, n_members).transpose(2, 0, 1)
+            )
+            if n_obs
+            else None
+        ),
         status=cp.asnumpy(status_d),
         n_accepted=cp.asnumpy(n_accepted_d),
         n_rejected=cp.asnumpy(n_rejected_d),

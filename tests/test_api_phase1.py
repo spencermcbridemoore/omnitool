@@ -98,8 +98,12 @@ def test_registry_is_keyed_by_backend_and_method() -> None:
     assert callable(backends.get("cpu", "rodas5p"))
     assert callable(backends.get("cuda", "rodas5p"))
     assert callable(backends.get_group_sums("cpu"))
-    # Group sums on the device are step 7 of the order of work (spec §11).
-    assert backends.available_group_sums() == ("cpu",)
+    # Looked up without CuPy or a device, like every entry point.
+    assert callable(backends.get_group_sums("cuda"))
+    assert backends.available_group_sums() == ("cpu", "cuda")
+    # Only cuda keeps a batch's observables in a store of its own (spec §4.4).
+    assert backends.get_observable_store("cpu") is None
+    assert callable(backends.get_observable_store("cuda"))
     # Only Rodas5P on cuda has launches to bound (ADR 0016).
     assert backends.has_bounded_launches("cuda", "rodas5p")
     assert not backends.has_bounded_launches("cpu", "rodas5p")
@@ -114,20 +118,41 @@ def test_registry_errors() -> None:
         backends.get("cpu", "radau")
     with pytest.raises(ValueError, match="method must be one of"):
         backends.available("radau")
-    with pytest.raises(NotImplementedError, match="not implemented yet"):
-        backends.get_group_sums("cuda")
     with pytest.raises(ValueError, match="backend must be one of"):
         backends.get_group_sums("numba")
+    with pytest.raises(ValueError, match="backend must be one of"):
+        backends.get_observable_store("numba")
     with pytest.raises(ValueError, match="backend must be one of"):
         backends.has_bounded_launches("numba", "rodas5p")
     with pytest.raises(ValueError, match="method must be one of"):
         backends.has_bounded_launches("cuda", "radau")
 
 
-def test_group_sums_on_cuda_are_refused_before_anything_is_launched() -> None:
-    """Raised by the registry after validation and before the first chunk: no device."""
+def test_group_sums_a_backend_lacks_are_refused_before_anything_is_launched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A backend without group sums: raised by the registry, before the first chunk.
+
+    Every backend has them since step 7 (spec §11), so the registry entry of
+    ``cuda`` is taken away for this test. Nothing reaches a device.
+    """
+    monkeypatch.delitem(backends._GROUP_SUMS, "cuda")
+    assert backends.available_group_sums() == ("cpu",)
+    with pytest.raises(NotImplementedError, match="group sums on backend 'cuda'"):
+        backends.get_group_sums("cuda")
     with pytest.raises(NotImplementedError, match="group sums on backend 'cuda'"):
         _call(AFFINE, backend="cuda", observables=np.eye(2), groups=np.zeros(N_MEMBERS, dtype=int))
+
+
+def test_more_groups_than_the_cuda_kernel_takes_are_refused_before_the_first_chunk() -> None:
+    """The device limit on the number of groups is raised when the store is made.
+
+    That is before the first chunk and before CuPy is imported, so no member is
+    integrated first and the test needs no device.
+    """
+    groups = np.array([0, 0, 0, 2**31])
+    with pytest.raises(ValueError, match="n_groups=2147483649 exceeds 2147483647"):
+        _call(AFFINE, backend="cuda", observables=np.eye(2), groups=groups)
 
 
 @pytest.mark.parametrize("chunk_size", [None, 32])
@@ -141,6 +166,21 @@ def test_empty_batch_on_cuda_launches_nothing(chunk_size: int | None) -> None:
     assert res.launch_seconds.shape == (0,)
     # Without chunk_size there is one chunk, here an empty one; with it there is none.
     assert res.chunk_launches.tolist() == ([0] if chunk_size is None else [])
+
+
+@pytest.mark.parametrize("chunk_size", [None, 32])
+def test_empty_batch_with_groups_on_cuda_launches_nothing(chunk_size: int | None) -> None:
+    """No member, so no group: the group sums are empty, without CuPy or a device."""
+    res = _call(
+        AFFINE, backend="cuda", n_members=0, chunk_size=chunk_size, observables=np.eye(2),
+        groups=np.zeros(0, dtype=int), weights=np.zeros(0),
+    )  # fmt: skip
+    assert res.obs is not None
+    assert res.obs.shape == (0, T_SAVE.shape[0], 2)
+    assert res.obs_grouped is not None
+    assert res.obs_grouped.shape == (0, T_SAVE.shape[0], 2)
+    assert res.obs_grouped.dtype == np.float64
+    assert res.launch_seconds.shape == (0,)
 
 
 # --------------------------------------------------------------------------

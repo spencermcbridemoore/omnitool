@@ -6,7 +6,9 @@ integrated by DOPRI5; Phase 1 spec §2 adds the
 the launch order, chunking, bounded launches, observables and group sums. The
 host loop over chunks lives here, above the backends: a backend entry point
 solves one chunk, in as many launches as it needs, and returns a
-:class:`omnitool.backends.ChunkResult`.
+:class:`omnitool.backends.ChunkResult`. With ``groups``, a backend that has an
+observable store keeps the observables of the whole batch in it, across the
+chunks, until its group sums have run once after the last chunk (§4.4).
 """
 
 from __future__ import annotations
@@ -347,6 +349,15 @@ def solve_batch(
 
     order = scheduling.launch_order(sort_key_arr, n_members)
     chunks = scheduling.split_chunks(order, chunk)
+    # With groups, a backend that has a store keeps the observables of the whole
+    # batch in it until the group sums have run, once, after the last chunk (spec
+    # §4.4): on cuda a device array that every chunk's launches write into.
+    kept = None
+    if groups_arr is not None and n_members > 0:
+        assert obs_c is not None
+        new_store = backends.get_observable_store(backend)
+        if new_store is not None:
+            kept = new_store(chunks, t_save_c.shape[0], obs_c.shape[0], n_groups, dtype)
     chunk_seconds = np.empty(len(chunks), dtype=np.float64)
     chunk_launches = np.empty(len(chunks), dtype=np.int32)
     launch_seconds: list[float] = []
@@ -357,9 +368,10 @@ def solve_batch(
                 max_steps, h0, fixed_step,
             )  # fmt: skip
         else:
+            keep = {} if kept is None else {"obs_d": kept.chunk(j)}
             res = run(
                 problem, y0_c[idx], params_c[idx], t0, t_end, t_save_c, rtol, atol, dtype,
-                max_steps, h0, fixed_step, save_mode, obs_c, save_state, **bounded,
+                max_steps, h0, fixed_step, save_mode, obs_c, save_state, **bounded, **keep,
             )  # fmt: skip
         if y is not None:
             assert res.y is not None
@@ -390,7 +402,7 @@ def solve_batch(
         assert obs is not None
         assert group_sums is not None
         w = np.ones(n_members, dtype=dtype) if weights_c is None else weights_c
-        obs_grouped = group_sums(obs, groups_arr, w, n_groups)
+        obs_grouped = group_sums(obs if kept is None else kept, groups_arr, w, n_groups)
 
     return BatchResult(
         y=y,

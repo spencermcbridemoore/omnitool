@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from importlib import import_module
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -28,6 +28,7 @@ __all__ = [
     "available_group_sums",
     "get",
     "get_group_sums",
+    "get_observable_store",
     "has_bounded_launches",
 ]
 
@@ -48,6 +49,14 @@ _ENTRY_POINTS: dict[tuple[str, str], tuple[str, str]] = {
 # backend -> (module, attribute) of the group-sum function (Phase 1 spec §4.4, ADR 0012).
 _GROUP_SUMS: dict[str, tuple[str, str]] = {
     "cpu": ("omnitool.backends.cpu", "group_sums_cpu"),
+    "cuda": ("omnitool.backends.cuda_group_sums", "group_sums_cuda"),
+}
+
+# backend -> (module, attribute) of the store that keeps the observables of a whole
+# batch where the backend's group sums read them (Phase 1 spec §4.4). A backend
+# without one sums the host array of the per-member observables.
+_OBSERVABLE_STORES: dict[str, tuple[str, str]] = {
+    "cuda": ("omnitool.backends.cuda_group_sums", "DeviceObservables"),
 }
 
 # Pairs whose entry point takes ``max_launch_steps`` (Phase 1 spec §4.3, ADR 0016).
@@ -147,12 +156,37 @@ def get_group_sums(name: str) -> Callable[..., np.ndarray]:
 
     The function is called as ``group_sums(obs, groups, weights, n_groups)``
     and returns ``(n_groups, n_save, n_obs)`` in the dtype of ``obs``.
-    ``ValueError`` for an unknown backend; ``NotImplementedError`` when the
-    backend has none in this checkout.
+    ``obs`` is the host array ``(n_members, n_save, n_obs)`` in the caller's
+    member order or, on a backend that has one, the batch's observable
+    store (:func:`get_observable_store`). ``ValueError`` for an unknown
+    backend; ``NotImplementedError`` when the backend has none in this
+    checkout.
     """
     if name not in KNOWN:
         raise ValueError(f"backend must be one of {KNOWN}, got {name!r}")
     if name not in _GROUP_SUMS:
         raise NotImplementedError(f"group sums on backend {name!r} are not implemented yet")
     module, attr = _GROUP_SUMS[name]
+    return getattr(import_module(module), attr)
+
+
+def get_observable_store(name: str) -> Callable[..., Any] | None:
+    """Return the observable store of backend ``name``, or ``None`` when it has none.
+
+    With ``groups``, a backend that has a store keeps the observables of the
+    whole batch in it until its group sums have run, once, after the last
+    chunk (Phase 1 spec §4.4); on ``cuda`` that is a device array. The store
+    is made as ``store(chunks, n_save, n_obs, n_groups, dtype)`` before the
+    first chunk, from the chunks of the launch order, and raises
+    ``ValueError`` there for group sums the backend cannot compute;
+    ``store.chunk(j)`` is handed to the entry point of chunk ``j`` as the
+    keyword ``obs_d``, and the store itself to the group-sum function in
+    place of the host ``obs``. A backend without a store (``cpu``) sums the
+    host array. ``ValueError`` for an unknown backend.
+    """
+    if name not in KNOWN:
+        raise ValueError(f"backend must be one of {KNOWN}, got {name!r}")
+    if name not in _OBSERVABLE_STORES:
+        return None
+    module, attr = _OBSERVABLE_STORES[name]
     return getattr(import_module(module), attr)
