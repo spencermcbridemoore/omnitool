@@ -4,7 +4,8 @@
   amended 2026-11-30 to add member chunking (ADR 0014); corrected and
   clarified 2026-12-02 after the first implementation (§13); amended
   2026-12-09 for bounded launches (ADR 0016) and the other points of §14
-  (ruling of 2026-12-09); amended 2026-12-10 after the driver (§15)
+  (ruling of 2026-12-09); amended 2026-12-10 after the driver (§15) and
+  2026-12-13 after the group sums (§16)
 - Governing ADRs: 0001–0003 (scope, precision, verification), 0004–0005
   (backend), 0006 (Phase 1 scope), 0007 (Rodas5P), 0008 (LU), 0009
   (`AffineProblem`), 0010 (scheduling), 0011 (baselines), 0012 (outputs),
@@ -109,6 +110,7 @@ every given `t` and member; it raises `ValueError` naming the coefficient
 | `chunk_seconds`    | `(n_chunks,)` float64           | wall time of each chunk's launches, §4.3 |
 | `chunk_launches`   | `(n_chunks,)` int32             | launches of each chunk, §4.3          |
 | `launch_seconds`   | `(n_launches,)` float64         | wall time of every launch, in order, §4.3 |
+| `group_sum_seconds` | float                          | wall time of the group sums, 0 without `groups`, §4.4 |
 
 For Rodas5P `n_fev` counts evaluations of `A(t) Y + c(t)`.
 
@@ -121,7 +123,10 @@ with `n_state` raise; `n_state > 35` with `backend="cuda"` raises
 `max_launch_steps` that is not a positive integer raises, and with
 `"dopri5"` it raises `NotImplementedError`; a non-finite entry of `a0`,
 `c0`, `b` or `d` raises on every backend, because the blocks become
-constants of the kernel source;
+constants of the kernel source, and so does a non-finite entry of
+`observables`, for the same reason, both tested as cast to the run's
+precision; on `cuda` more than `2^31 − 1` groups, or more than `2^31 − 1`
+blocks of 128 group-sum output elements, raise;
 `save_state=False` without `observables` raises; `weights` without
 `groups`, or `groups` without `observables`, raises; with
 `time_dependent=False`, `coeff_numpy` is evaluated at `t0` and `t_end` for
@@ -425,11 +430,24 @@ With `observables = W`, the kernel writes `W y` at each save time into
 `out_d` is not allocated. Group sums (ADR 0012) are a second kernel with one
 thread per output element `(group, save, obs)`; it walks the members of its
 group in increasing caller index and accumulates `weights[m] * obs[m]`
-sequentially. A member whose status is not `SUCCESS` contributes its NaN.
+sequentially. The kernel reads no status: a member whose status is not
+`SUCCESS` contributes what it wrote, its values at the save times it reached
+and NaN afterwards.
 With chunking, `out_d` holds one chunk at a time. When `groups` is given,
 `obs_d` holds the whole batch and stays on the device until the group-sum
 kernel has run once, after the last chunk; otherwise it too holds one
-chunk.
+chunk. The batch-wide `obs_d` is the chunks' blocks one after another, each
+`[n_save, n_obs, n_chunk]` and member-fastest, so that the driver addresses
+a chunk as it always does; the group-sum kernel is given each member's
+position and stride. The per-member `obs` is still returned.
+
+The group-sum launch is one launch, not bounded by `max_launch_steps`: it
+lasts as long as its largest group. Measured on the workstation's RTX 4090:
+0.05 to 0.2 µs per member of a group, rising with the group's size and with
+the number of output elements, so that groups of up to about 2 million
+members stay under 0.75 s. `group_sum_seconds` is its wall time, from just
+before the launch to just after the synchronisation; on `cpu` it is the
+time of the host loop; without `groups` it is 0.
 
 ## 5. Backends
 
@@ -785,7 +803,9 @@ equals a sequential host sum in caller order to
 `<= n_g * eps * sum|w obs|` per element, `n_g` the group size; and after a
 permutation of the caller's members (groups and weights permuted with them)
 it changes by at most the same bound (measured 0.006 of it for 561-member
-sums, and 0.10–0.14 for the 16-member groups of this batch).
+sums, and 0.10–0.14 for the 16-member groups of this batch; on `cuda` 0.11
+against the host sum and 0.15 after the permutation). With `groups`,
+`group_sum_seconds` is finite and positive; without, it is exactly 0.
 
 **T23 — Assembly** (both precisions, through the test entry point). For
 problem D at the five shifts and `t in {0, 1.3, 4}`: the assembled matrix
@@ -998,3 +1018,20 @@ backends follow.
 **Measured in step 6 and put in place of predictions:** the time of an
 attempt and of a 256-attempt launch (§8), the unbounded launch of T16(f),
 and the two bounds of T19, which the first `cuda` run confirmed.
+
+## 16. Amendment of 2026-12-13
+
+After step 7 (group sums on the device, commit `09efec7`). No threshold
+changed. Proposed by the main session on 2026-12-13; the spec owner
+approved their commit on 2026-12-14.
+
+**New, which the code has yet to follow:** the result field
+`group_sum_seconds` (§2, §4.4, one sentence in T22), which the benchmark
+manifests need; a non-finite entry of `observables` raises on every
+backend, as for the blocks (§2; `cuda` raises today, `cpu` does not).
+
+**Clarified from step 7**, because the device path had to choose (§4.4):
+the layout of the batch-wide `obs_d` under chunking; what a member that did
+not finish contributes; that the group-sum launch is not bounded, with its
+measured cost; and the limits of `cuda` on the number of groups and output
+elements (§2). T22 gains the values measured on `cuda`.
