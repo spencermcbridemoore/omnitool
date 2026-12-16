@@ -1,0 +1,3427 @@
+{
+  "schema": 1,
+  "script": "benchmarks/bench_rodas5p.py",
+  "script_sha256": "6cda2c2e5c38f40f99071d173681869583dd78eaddeabdff09f420ed65c84ef1",
+  "timestamp_utc": "2026-12-15T04:50:38+00:00",
+  "omnitool_version": "0.2.0",
+  "git": {
+    "commit": "ee43a4d865a612c0540df41a460e015b2283907a",
+    "dirty": false,
+    "dirty_rule": "tracked files differ from HEAD; untracked files are listed instead",
+    "untracked_files": [
+      "benchmarks/bench_rodas5p.py",
+      "benchmarks/results/2026-12-14-rodas5p-fp32/manifest.json",
+      "benchmarks/results/2026-12-15-rodas5p-fp32/manifest.json",
+      "scratch/call-map/build_call_map.py",
+      "scratch/call-map/notes.json",
+      "scratch/call-map/omnitool-call-map.html",
+      "scratch/call-map/template.html",
+      "tests/test_bench_rodas5p.py"
+    ]
+  },
+  "uv_lock_sha256": "f8fbec8dc1269abcddb8fc5ac714c4f0b8ae319a5f1e02aaa5c88e1b593413d8",
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.0",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "cupy": "14.2.0",
+    "cuda_runtime": 13020,
+    "cuda_driver": 13030,
+    "nvrtc": "13.1",
+    "nvidia_smi": {
+      "name": "NVIDIA GeForce RTX 4090",
+      "driver_version": "610.88",
+      "memory.total": "24564 MiB"
+    },
+    "gpu_arch": "sm_89",
+    "gpu_multiprocessors": 128,
+    "cpu_model": "13th Gen Intel(R) Core(TM) i9-13900K",
+    "cpu_threads": 32,
+    "cpu_affinity": {
+      "requested": "0xffff",
+      "mask": "0xffff",
+      "logical_cpus": 16,
+      "note": "bit i is logical CPU i; the logical CPUs this process may run on. The CPU baselines are single-threaded and take whichever of them the system gives"
+    }
+  },
+  "problem": {
+    "name": "D: 15-state stiff four-level ladder (tests/problems_affine.py, Phase 1 spec section 7)",
+    "n_state": 15,
+    "n_params": 7,
+    "n_coeff": 6,
+    "shift_cycle": [
+      0.0,
+      0.1,
+      0.4,
+      1.0,
+      2.0
+    ],
+    "shift_rule": "member m gets shift_cycle[m % 5]",
+    "params_rule": "(-2000 s, 3250 s, 0, 3, 15, 5, 0.3)",
+    "y0": "the steady state with the last coupling off, solved in float64 on the host",
+    "t_span": [
+      0.0,
+      4.0
+    ],
+    "t_save": "linspace(0, 4, 41)"
+  },
+  "method": "rodas5p",
+  "precision": "fp64",
+  "dtype": "float64",
+  "rtol": 1e-07,
+  "atol": 1e-09,
+  "max_steps": 100000,
+  "step_mode": "AUTO (hinit)",
+  "observables": {
+    "rule": "the first row of T22's W: default_rng(0).standard_normal((2, 15))[:1]",
+    "n_obs": 1,
+    "sha256": "1a626385f6d062b31a9bce9ff894ca04737d4d9a1a79cf951f99718d602e34ec"
+  },
+  "save_state": false,
+  "nvrtc_options": [
+    "-std=c++11",
+    "-lineinfo",
+    "-ftz=false",
+    "-prec-div=true",
+    "-prec-sqrt=true",
+    "-fmad=true",
+    "-arch=sm_89"
+  ],
+  "fma": "contraction allowed (-fmad=true)",
+  "fast_math": false,
+  "seed": {
+    "entropy": 280475685649403766092175234625477447861,
+    "use": "selects the members checked by each configuration's gate; inputs are deterministic"
+  },
+  "limits": {
+    "launch_limit_s": 0.75,
+    "launch_budget_s": 0.25,
+    "calibration": "one launch of the first 1024 members of the launch order, stopped after 16 attempts (max_launch_steps = max_steps = 16); its outputs are discarded",
+    "max_launch_steps_rule": "the largest power of two K with K / 16 times the calibration launch under launch_budget_s; a calibration launch above launch_limit_s means not run",
+    "chunk_size_rule": "doubled from 1024 while twice the longest launch of the last chunk size is below launch_limit_s; the longest launch of a size is measured on the chunk of the launch order with the most work, solved on its own",
+    "launch_stop_rule": "a launch above launch_limit_s stops the run and no manifest is written (a calibration launch above it records not run instead). It is read when a solve_batch call returns, so the launches left in that call still run; the first launch of the process and the first launch of every chunk size are single launches for that reason",
+    "one_user_rule": "the script does not start, and does not go on to the next configuration, while nvidia-smi lists another Python process on the device",
+    "min_free_device_bytes": 4294967296,
+    "max_temperature_c": 80,
+    "cool_down_to_c": 65,
+    "solve_cool_to_c": 65,
+    "long_solve_cool_to_c": 55,
+    "long_solve_s": 1.0,
+    "cool_down_rule": "the temperature is read before and after every device solve, and a reading above max_temperature_c stops the run. Before each configuration the script waits until the GPU is at or below cool_down_to_c. Before each solve it waits until the GPU is at or below solve_cool_to_c, or long_solve_cool_to_c when the solve is predicted to keep the device busy for more than long_solve_s; null means that wait was not asked for",
+    "max_timed_solves": 5
+  },
+  "timing": {
+    "clock": "time.perf_counter; the CUDA stream is synchronised before every stop",
+    "timed_call": "omnitool.solve_batch(backend='cuda') with the configuration's sort_key, chunk_size and max_launch_steps, one observable and save_state=False",
+    "warmup": "one untimed solve per configuration before the timed ones: the last chunk-size probe when it held the whole batch, a solve of the batch otherwise",
+    "compile": "excluded from every solve; compile_s is the first build of the kernel module in this process (render, NVRTC, cubin load), after the CUDA context exists; NVRTC may serve a source it has compiled before from its own cache",
+    "total_s": "the whole solve_batch call",
+    "kernel_s": "sum of BatchResult.launch_seconds: every launch from just before it to just after the stream synchronisation",
+    "between_launches_s": "sum of chunk_seconds minus kernel_s: the status reads between the launches of a chunk (ADR 0016); zero when every chunk is one launch",
+    "outside_chunks_s": "total_s minus the sum of chunk_seconds: validation, casts and the sort, each chunk's device allocations and host-to-device uploads, its last status read, the device-to-host downloads, the host transposes and the write-back to the caller's order. H2D and D2H are not separated: they happen inside the backend's launch loop, which holds no timers there and which this script does not duplicate",
+    "not_kernel_s": "total_s minus kernel_s: everything that is not kernel",
+    "longest_launch_s": "the longest single launch of the solve",
+    "configuration.longest_launch_s": "the longest launch of the configuration's timed solves, the maximum over them; device_work.longest_launch_s also covers its calibration, probes, gate and warm-up",
+    "configuration.total_launch_s": "the median over the timed solves of kernel_s",
+    "celsius_before, celsius_after, waited_s": "of a timed solve: the GPU's temperature right before and right after it, and how long the script waited for the GPU to cool before it. The readings and the wait are outside every timer; after a wait the solve starts from an idle GPU"
+  },
+  "compile_s": 0.039291299995966256,
+  "reference": {
+    "what": "SciPy Radau, analytic Jacobian, rtol=1e-13, atol=1e-16, restarted at every save time (tests/problems_affine.py, spec section 7)",
+    "sha256": "b95b7526221a7b48100f60766f8224ed77d4a6c010c32e24fc3a9090b374f3bc",
+    "seconds": 40.56926899997052,
+    "read_from_cache": false
+  },
+  "pilot_launch": {
+    "what": "the first launch of the process: 1024 members stopped after 16 attempts; a safety check before the first gate, not a benchmark figure",
+    "launch_s": 0.02908659994136542,
+    "launches": 1
+  },
+  "pre_gate": {
+    "clip": {
+      "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+      "n_checked": 1024,
+      "max_error": 6.835431082447902e-08,
+      "worst_units": 57.568318395356734,
+      "worst_fraction_of_bound": 0.28784159197678366,
+      "worst_member": 2,
+      "worst_shift": 0.4,
+      "worst_member_error": 6.835431082447902e-08,
+      "worst_member_bound": 2.3747197323030453e-07,
+      "units_by_shift": {
+        "0": 0.05692774609056683,
+        "0.1": 10.283118491169876,
+        "0.4": 57.568318395356734,
+        "1": 7.308809124872843,
+        "2": 0.9559136004278624
+      },
+      "max_error_by_shift": {
+        "0": 9.877857143347768e-10,
+        "0.1": 1.7904429495756678e-08,
+        "0.4": 6.835431082447902e-08,
+        "1": 7.85690422068794e-09,
+        "2": 9.917592879942819e-10
+      },
+      "n_members": 1024,
+      "max_launch_steps": 16,
+      "chunk_size": 1024,
+      "attempts_by_shift": {
+        "0": 113,
+        "0.1": 404,
+        "0.4": 271,
+        "1": 72,
+        "2": 43
+      }
+    },
+    "dense": {
+      "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+      "n_checked": 1024,
+      "max_error": 6.939984666965162e-08,
+      "worst_units": 58.44887354546586,
+      "worst_fraction_of_bound": 0.2922443677273293,
+      "worst_member": 2,
+      "worst_shift": 0.4,
+      "worst_member_error": 6.939984666965162e-08,
+      "worst_member_bound": 2.3747197323030453e-07,
+      "units_by_shift": {
+        "0": 0.09844632299239117,
+        "0.1": 10.497821245452428,
+        "0.4": 58.44887354546586,
+        "1": 7.08389212090965,
+        "2": 0.9512470719154142
+      },
+      "max_error_by_shift": {
+        "0": 1.708198166250341e-09,
+        "0.1": 1.827825873149851e-08,
+        "0.4": 6.939984666965162e-08,
+        "1": 7.615120459811077e-09,
+        "2": 9.869177698980447e-10
+      },
+      "n_members": 1024,
+      "max_launch_steps": 16,
+      "chunk_size": 1024,
+      "attempts_by_shift": {
+        "0": 93,
+        "0.1": 382,
+        "0.4": 240,
+        "1": 36,
+        "2": 6
+      }
+    }
+  },
+  "gpu_temperature_c": {
+    "before": 45,
+    "after_gpu_work": 57,
+    "after": 46,
+    "max": 68,
+    "note": "before: the first reading of the run; after_gpu_work: right after the last device solve; after: the last reading, after the CPU baselines; max: over every reading taken, those during a wait included",
+    "waited_s_total": 5.0,
+    "samples": [
+      {
+        "when": "before the run",
+        "celsius": 45
+      },
+      {
+        "when": "before n_members=1024",
+        "celsius": 49
+      },
+      {
+        "when": "before n=1024 clip cycled",
+        "celsius": 49
+      },
+      {
+        "when": "after n=1024 clip cycled",
+        "celsius": 53
+      },
+      {
+        "when": "before n=1024 clip sorted",
+        "celsius": 52
+      },
+      {
+        "when": "after n=1024 clip sorted",
+        "celsius": 54
+      },
+      {
+        "when": "before n=1024 dense cycled",
+        "celsius": 53
+      },
+      {
+        "when": "after n=1024 dense cycled",
+        "celsius": 55
+      },
+      {
+        "when": "before n=1024 dense sorted",
+        "celsius": 54
+      },
+      {
+        "when": "after n=1024 dense sorted",
+        "celsius": 55
+      },
+      {
+        "when": "before n_members=16384",
+        "celsius": 54
+      },
+      {
+        "when": "before n=16384 clip cycled",
+        "celsius": 54
+      },
+      {
+        "when": "after n=16384 clip cycled",
+        "celsius": 64
+      },
+      {
+        "when": "before n=16384 clip sorted",
+        "celsius": 59
+      },
+      {
+        "when": "after n=16384 clip sorted",
+        "celsius": 60
+      },
+      {
+        "when": "before n=16384 dense cycled",
+        "celsius": 58
+      },
+      {
+        "when": "after n=16384 dense cycled",
+        "celsius": 60
+      },
+      {
+        "when": "before n=16384 dense sorted",
+        "celsius": 56
+      },
+      {
+        "when": "after n=16384 dense sorted",
+        "celsius": 60
+      },
+      {
+        "when": "after the GPU work",
+        "celsius": 57
+      },
+      {
+        "when": "after the run",
+        "celsius": 46
+      }
+    ],
+    "solves": [
+      {
+        "solve": "first launch",
+        "celsius_before": 47,
+        "celsius_after": 47,
+        "waited_s": 0.0,
+        "kernel_s": 0.02908659994136542
+      },
+      {
+        "solve": "first gate, clip",
+        "celsius_before": 47,
+        "celsius_after": 47,
+        "waited_s": 0.0,
+        "kernel_s": 0.13020600017625839
+      },
+      {
+        "solve": "first gate, dense",
+        "celsius_before": 47,
+        "celsius_after": 49,
+        "waited_s": 0.0,
+        "kernel_s": 0.1172660996671766
+      },
+      {
+        "solve": "calibration, n=1024 clip cycled",
+        "celsius_before": 49,
+        "celsius_after": 50,
+        "waited_s": 0.0,
+        "kernel_s": 0.005035099922679365
+      },
+      {
+        "solve": "probe of chunk_size 1024, n=1024 clip cycled",
+        "celsius_before": 50,
+        "celsius_after": 50,
+        "waited_s": 0.0,
+        "kernel_s": 0.12224250007420778
+      },
+      {
+        "solve": "gate, n=1024 clip cycled",
+        "celsius_before": 50,
+        "celsius_after": 50,
+        "waited_s": 0.0,
+        "kernel_s": 0.12210249993950129
+      },
+      {
+        "solve": "timed solve, n=1024 clip cycled",
+        "celsius_before": 51,
+        "celsius_after": 51,
+        "waited_s": 0.0,
+        "kernel_s": 0.12129580008331686
+      },
+      {
+        "solve": "timed solve, n=1024 clip cycled",
+        "celsius_before": 51,
+        "celsius_after": 51,
+        "waited_s": 0.0,
+        "kernel_s": 0.12182640004903078
+      },
+      {
+        "solve": "timed solve, n=1024 clip cycled",
+        "celsius_before": 51,
+        "celsius_after": 52,
+        "waited_s": 0.0,
+        "kernel_s": 0.12110640003811568
+      },
+      {
+        "solve": "timed solve, n=1024 clip cycled",
+        "celsius_before": 52,
+        "celsius_after": 52,
+        "waited_s": 0.0,
+        "kernel_s": 0.12127969996072352
+      },
+      {
+        "solve": "timed solve, n=1024 clip cycled",
+        "celsius_before": 52,
+        "celsius_after": 53,
+        "waited_s": 0.0,
+        "kernel_s": 0.12059760000556707
+      },
+      {
+        "solve": "calibration, n=1024 clip sorted",
+        "celsius_before": 52,
+        "celsius_after": 52,
+        "waited_s": 0.0,
+        "kernel_s": 0.004890499985776842
+      },
+      {
+        "solve": "probe of chunk_size 1024, n=1024 clip sorted",
+        "celsius_before": 52,
+        "celsius_after": 53,
+        "waited_s": 0.0,
+        "kernel_s": 0.11371780000627041
+      },
+      {
+        "solve": "gate, n=1024 clip sorted",
+        "celsius_before": 53,
+        "celsius_after": 53,
+        "waited_s": 0.0,
+        "kernel_s": 0.11517310002818704
+      },
+      {
+        "solve": "timed solve, n=1024 clip sorted",
+        "celsius_before": 53,
+        "celsius_after": 53,
+        "waited_s": 0.0,
+        "kernel_s": 0.11492790002375841
+      },
+      {
+        "solve": "timed solve, n=1024 clip sorted",
+        "celsius_before": 53,
+        "celsius_after": 53,
+        "waited_s": 0.0,
+        "kernel_s": 0.11563569994177669
+      },
+      {
+        "solve": "timed solve, n=1024 clip sorted",
+        "celsius_before": 53,
+        "celsius_after": 53,
+        "waited_s": 0.0,
+        "kernel_s": 0.11431309999898076
+      },
+      {
+        "solve": "timed solve, n=1024 clip sorted",
+        "celsius_before": 53,
+        "celsius_after": 54,
+        "waited_s": 0.0,
+        "kernel_s": 0.11442239989992231
+      },
+      {
+        "solve": "timed solve, n=1024 clip sorted",
+        "celsius_before": 54,
+        "celsius_after": 54,
+        "waited_s": 0.0,
+        "kernel_s": 0.11336169997230172
+      },
+      {
+        "solve": "calibration, n=1024 dense cycled",
+        "celsius_before": 53,
+        "celsius_after": 53,
+        "waited_s": 0.0,
+        "kernel_s": 0.005226599983870983
+      },
+      {
+        "solve": "probe of chunk_size 1024, n=1024 dense cycled",
+        "celsius_before": 53,
+        "celsius_after": 53,
+        "waited_s": 0.0,
+        "kernel_s": 0.11458470008801669
+      },
+      {
+        "solve": "gate, n=1024 dense cycled",
+        "celsius_before": 53,
+        "celsius_after": 53,
+        "waited_s": 0.0,
+        "kernel_s": 0.11617699998896569
+      },
+      {
+        "solve": "timed solve, n=1024 dense cycled",
+        "celsius_before": 54,
+        "celsius_after": 54,
+        "waited_s": 0.0,
+        "kernel_s": 0.11549639992881566
+      },
+      {
+        "solve": "timed solve, n=1024 dense cycled",
+        "celsius_before": 54,
+        "celsius_after": 54,
+        "waited_s": 0.0,
+        "kernel_s": 0.11580020003020763
+      },
+      {
+        "solve": "timed solve, n=1024 dense cycled",
+        "celsius_before": 54,
+        "celsius_after": 55,
+        "waited_s": 0.0,
+        "kernel_s": 0.11551780009176582
+      },
+      {
+        "solve": "timed solve, n=1024 dense cycled",
+        "celsius_before": 55,
+        "celsius_after": 55,
+        "waited_s": 0.0,
+        "kernel_s": 0.11529400001745671
+      },
+      {
+        "solve": "timed solve, n=1024 dense cycled",
+        "celsius_before": 55,
+        "celsius_after": 55,
+        "waited_s": 0.0,
+        "kernel_s": 0.11583379993680865
+      },
+      {
+        "solve": "calibration, n=1024 dense sorted",
+        "celsius_before": 54,
+        "celsius_after": 54,
+        "waited_s": 0.0,
+        "kernel_s": 0.005747599992901087
+      },
+      {
+        "solve": "probe of chunk_size 1024, n=1024 dense sorted",
+        "celsius_before": 54,
+        "celsius_after": 54,
+        "waited_s": 0.0,
+        "kernel_s": 0.11020660004578531
+      },
+      {
+        "solve": "gate, n=1024 dense sorted",
+        "celsius_before": 54,
+        "celsius_after": 54,
+        "waited_s": 0.0,
+        "kernel_s": 0.11082899989560246
+      },
+      {
+        "solve": "timed solve, n=1024 dense sorted",
+        "celsius_before": 54,
+        "celsius_after": 54,
+        "waited_s": 0.0,
+        "kernel_s": 0.11074169992934912
+      },
+      {
+        "solve": "timed solve, n=1024 dense sorted",
+        "celsius_before": 54,
+        "celsius_after": 55,
+        "waited_s": 0.0,
+        "kernel_s": 0.11243630002718419
+      },
+      {
+        "solve": "timed solve, n=1024 dense sorted",
+        "celsius_before": 55,
+        "celsius_after": 55,
+        "waited_s": 0.0,
+        "kernel_s": 0.1131040999898687
+      },
+      {
+        "solve": "timed solve, n=1024 dense sorted",
+        "celsius_before": 55,
+        "celsius_after": 55,
+        "waited_s": 0.0,
+        "kernel_s": 0.10944739996921271
+      },
+      {
+        "solve": "timed solve, n=1024 dense sorted",
+        "celsius_before": 55,
+        "celsius_after": 55,
+        "waited_s": 0.0,
+        "kernel_s": 0.1105180000886321
+      },
+      {
+        "solve": "calibration, n=16384 clip cycled",
+        "celsius_before": 54,
+        "celsius_after": 54,
+        "waited_s": 0.0,
+        "kernel_s": 0.005094300024211407
+      },
+      {
+        "solve": "probe of chunk_size 1024, n=16384 clip cycled",
+        "celsius_before": 54,
+        "celsius_after": 54,
+        "waited_s": 0.0,
+        "kernel_s": 0.12157339998520911
+      },
+      {
+        "solve": "probe of chunk_size 2048, n=16384 clip cycled",
+        "celsius_before": 54,
+        "celsius_after": 56,
+        "waited_s": 0.0,
+        "kernel_s": 0.1220657000085339
+      },
+      {
+        "solve": "probe of chunk_size 4096, n=16384 clip cycled",
+        "celsius_before": 56,
+        "celsius_after": 56,
+        "waited_s": 0.0,
+        "kernel_s": 0.12198019993957132
+      },
+      {
+        "solve": "probe of chunk_size 8192, n=16384 clip cycled",
+        "celsius_before": 56,
+        "celsius_after": 56,
+        "waited_s": 0.0,
+        "kernel_s": 0.12439899996388704
+      },
+      {
+        "solve": "probe of chunk_size 16384, n=16384 clip cycled",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.13892679999116808
+      },
+      {
+        "solve": "gate, n=16384 clip cycled",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.1223063999786973
+      },
+      {
+        "solve": "timed solve, n=16384 clip cycled",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.14531890000216663
+      },
+      {
+        "solve": "timed solve, n=16384 clip cycled",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.13955409999471158
+      },
+      {
+        "solve": "timed solve, n=16384 clip cycled",
+        "celsius_before": 62,
+        "celsius_after": 62,
+        "waited_s": 0.0,
+        "kernel_s": 0.13849540008231997
+      },
+      {
+        "solve": "timed solve, n=16384 clip cycled",
+        "celsius_before": 62,
+        "celsius_after": 62,
+        "waited_s": 0.0,
+        "kernel_s": 0.13814090006053448
+      },
+      {
+        "solve": "timed solve, n=16384 clip cycled",
+        "celsius_before": 64,
+        "celsius_after": 64,
+        "waited_s": 0.0,
+        "kernel_s": 0.1432816000888124
+      },
+      {
+        "solve": "calibration, n=16384 clip sorted",
+        "celsius_before": 59,
+        "celsius_after": 59,
+        "waited_s": 0.0,
+        "kernel_s": 0.004940800019539893
+      },
+      {
+        "solve": "probe of chunk_size 1024, n=16384 clip sorted",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.11803220002911985
+      },
+      {
+        "solve": "probe of chunk_size 2048, n=16384 clip sorted",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.1179115999257192
+      },
+      {
+        "solve": "probe of chunk_size 4096, n=16384 clip sorted",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.11748470005113631
+      },
+      {
+        "solve": "probe of chunk_size 8192, n=16384 clip sorted",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.11818949994631112
+      },
+      {
+        "solve": "probe of chunk_size 16384, n=16384 clip sorted",
+        "celsius_before": 58,
+        "celsius_after": 62,
+        "waited_s": 0.0,
+        "kernel_s": 0.1183990000281483
+      },
+      {
+        "solve": "gate, n=16384 clip sorted",
+        "celsius_before": 62,
+        "celsius_after": 62,
+        "waited_s": 0.0,
+        "kernel_s": 0.11677700001746416
+      },
+      {
+        "solve": "timed solve, n=16384 clip sorted",
+        "celsius_before": 62,
+        "celsius_after": 62,
+        "waited_s": 0.0,
+        "kernel_s": 0.11846190004143864
+      },
+      {
+        "solve": "timed solve, n=16384 clip sorted",
+        "celsius_before": 62,
+        "celsius_after": 62,
+        "waited_s": 0.0,
+        "kernel_s": 0.11747759999707341
+      },
+      {
+        "solve": "timed solve, n=16384 clip sorted",
+        "celsius_before": 62,
+        "celsius_after": 61,
+        "waited_s": 0.0,
+        "kernel_s": 0.11895239993464202
+      },
+      {
+        "solve": "timed solve, n=16384 clip sorted",
+        "celsius_before": 61,
+        "celsius_after": 61,
+        "waited_s": 0.0,
+        "kernel_s": 0.11887419992126524
+      },
+      {
+        "solve": "timed solve, n=16384 clip sorted",
+        "celsius_before": 61,
+        "celsius_after": 61,
+        "waited_s": 0.0,
+        "kernel_s": 0.11929950001649559
+      },
+      {
+        "solve": "calibration, n=16384 dense cycled",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.006116700009442866
+      },
+      {
+        "solve": "probe of chunk_size 1024, n=16384 dense cycled",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.11719190003350377
+      },
+      {
+        "solve": "probe of chunk_size 2048, n=16384 dense cycled",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.11941259994637221
+      },
+      {
+        "solve": "probe of chunk_size 4096, n=16384 dense cycled",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.11619500000961125
+      },
+      {
+        "solve": "probe of chunk_size 8192, n=16384 dense cycled",
+        "celsius_before": 58,
+        "celsius_after": 61,
+        "waited_s": 0.0,
+        "kernel_s": 0.11697900004219264
+      },
+      {
+        "solve": "probe of chunk_size 16384, n=16384 dense cycled",
+        "celsius_before": 61,
+        "celsius_after": 61,
+        "waited_s": 0.0,
+        "kernel_s": 0.1330092999851331
+      },
+      {
+        "solve": "gate, n=16384 dense cycled",
+        "celsius_before": 61,
+        "celsius_after": 62,
+        "waited_s": 0.0,
+        "kernel_s": 0.11571909999474883
+      },
+      {
+        "solve": "timed solve, n=16384 dense cycled",
+        "celsius_before": 62,
+        "celsius_after": 62,
+        "waited_s": 0.0,
+        "kernel_s": 0.1334254000103101
+      },
+      {
+        "solve": "timed solve, n=16384 dense cycled",
+        "celsius_before": 62,
+        "celsius_after": 68,
+        "waited_s": 0.0,
+        "kernel_s": 0.13241760001983494
+      },
+      {
+        "solve": "timed solve, n=16384 dense cycled",
+        "celsius_before": 51,
+        "celsius_after": 56,
+        "waited_s": 5.0,
+        "kernel_s": 0.33470570005010813,
+        "celsius_before_wait": 68
+      },
+      {
+        "solve": "timed solve, n=16384 dense cycled",
+        "celsius_before": 56,
+        "celsius_after": 56,
+        "waited_s": 0.0,
+        "kernel_s": 0.13173929997719824
+      },
+      {
+        "solve": "timed solve, n=16384 dense cycled",
+        "celsius_before": 56,
+        "celsius_after": 56,
+        "waited_s": 0.0,
+        "kernel_s": 0.13258760003373027
+      },
+      {
+        "solve": "calibration, n=16384 dense sorted",
+        "celsius_before": 56,
+        "celsius_after": 56,
+        "waited_s": 0.0,
+        "kernel_s": 0.0050759000005200505
+      },
+      {
+        "solve": "probe of chunk_size 1024, n=16384 dense sorted",
+        "celsius_before": 56,
+        "celsius_after": 56,
+        "waited_s": 0.0,
+        "kernel_s": 0.11291599995456636
+      },
+      {
+        "solve": "probe of chunk_size 2048, n=16384 dense sorted",
+        "celsius_before": 56,
+        "celsius_after": 56,
+        "waited_s": 0.0,
+        "kernel_s": 0.11205099988728762
+      },
+      {
+        "solve": "probe of chunk_size 4096, n=16384 dense sorted",
+        "celsius_before": 56,
+        "celsius_after": 56,
+        "waited_s": 0.0,
+        "kernel_s": 0.11239989998284727
+      },
+      {
+        "solve": "probe of chunk_size 8192, n=16384 dense sorted",
+        "celsius_before": 56,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.1122363000176847
+      },
+      {
+        "solve": "probe of chunk_size 16384, n=16384 dense sorted",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.11254200001712888
+      },
+      {
+        "solve": "gate, n=16384 dense sorted",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.11123469995800406
+      },
+      {
+        "solve": "timed solve, n=16384 dense sorted",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.1130372000625357
+      },
+      {
+        "solve": "timed solve, n=16384 dense sorted",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.11234260001219809
+      },
+      {
+        "solve": "timed solve, n=16384 dense sorted",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.1130059000570327
+      },
+      {
+        "solve": "timed solve, n=16384 dense sorted",
+        "celsius_before": 58,
+        "celsius_after": 58,
+        "waited_s": 0.0,
+        "kernel_s": 0.11321800004225224
+      },
+      {
+        "solve": "timed solve, n=16384 dense sorted",
+        "celsius_before": 58,
+        "celsius_after": 60,
+        "waited_s": 0.0,
+        "kernel_s": 0.11235149996355176
+      }
+    ]
+  },
+  "device_memory": {
+    "what": "nvidia-smi memory of the whole device, other applications included. Above the starting level it is this process's CUDA context, the driver's thread-local reservation and the CuPy pool, which keeps its blocks, so a reading after a size is the process's high-water mark so far",
+    "driver_reservation_mib_expected": 840,
+    "first_check": {
+      "estimated_bytes": 887022232,
+      "estimate": "the driver's thread-local reservation, a chunk as large as the batch for the timed solves and a gate sample with the state saved",
+      "already_held_bytes": 0,
+      "free_mib_before": 17922,
+      "used_mib_before": 6217,
+      "would_stay_free_bytes": 17905556840
+    },
+    "samples": [
+      {
+        "when": "before the run",
+        "used": 6212,
+        "free": 17927,
+        "total": 24564
+      },
+      {
+        "when": "after n_members=1024",
+        "used": 7415,
+        "free": 16724,
+        "total": 24564,
+        "cupy_pool_bytes": 5630976
+      },
+      {
+        "when": "after n_members=16384",
+        "used": 7234,
+        "free": 16905,
+        "total": 24564,
+        "cupy_pool_bytes": 31157248
+      }
+    ],
+    "peak_used_mib_above_start": 1203,
+    "least_free_mib": 16724
+  },
+  "gpu_work": {
+    "what": "every device solve of the run, the first launch and the first gates included",
+    "solves": 83,
+    "launches": 131,
+    "longest_launch_s": 0.33470570005010813,
+    "one_user_checks": 10,
+    "other_python_processes_found": 0
+  },
+  "cpu_baselines": {
+    "cpu_backend": {
+      "what": "omnitool.solve_batch(backend='cpu'): the NumPy reference of Rodas5P, one member at a time in Python, at the same precision and tolerances; the state is saved so that the run is gated by T14; one timed run",
+      "runs": [
+        {
+          "n_members": 1024,
+          "save_mode": "clip",
+          "wall_s": 37.28328850003891,
+          "gate": {
+            "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+            "n_checked": 1024,
+            "max_error": 6.835431082465303e-08,
+            "worst_units": 57.56831839550329,
+            "worst_fraction_of_bound": 0.28784159197751646,
+            "worst_member": 2,
+            "worst_shift": 0.4,
+            "worst_member_error": 6.835431082465303e-08,
+            "worst_member_bound": 2.3747197323030453e-07,
+            "units_by_shift": {
+              "0": 0.05692774769016717,
+              "0.1": 10.283118492508668,
+              "0.4": 57.56831839550329,
+              "1": 7.3088091248745135,
+              "2": 0.9559136004278624
+            },
+            "max_error_by_shift": {
+              "0": 9.877857420903524e-10,
+              "0.1": 1.7904429498087713e-08,
+              "0.4": 6.835431082465303e-08,
+              "1": 7.856904220689737e-09,
+              "2": 9.917592879942819e-10
+            }
+          },
+          "attempts_by_shift": {
+            "0": 113,
+            "0.1": 404,
+            "0.4": 271,
+            "1": 72,
+            "2": 43
+          },
+          "outputs_sha256": "8f26b521eca41a038ac216b611c0b042536845290229ba94cad0461acd748ae1"
+        },
+        {
+          "n_members": 1024,
+          "save_mode": "dense",
+          "wall_s": 33.00644839997403,
+          "gate": {
+            "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+            "n_checked": 1024,
+            "max_error": 6.939984666976644e-08,
+            "worst_units": 58.44887354556256,
+            "worst_fraction_of_bound": 0.2922443677278128,
+            "worst_member": 2,
+            "worst_shift": 0.4,
+            "worst_member_error": 6.939984666976644e-08,
+            "worst_member_bound": 2.3747197323030453e-07,
+            "units_by_shift": {
+              "0": 0.09844636618160027,
+              "0.1": 10.497821245359024,
+              "0.4": 58.44887354556256,
+              "1": 7.083892120910345,
+              "2": 0.9512470719154142
+            },
+            "max_error_by_shift": {
+              "0": 1.7081989156508826e-09,
+              "0.1": 1.827825873133588e-08,
+              "0.4": 6.939984666976644e-08,
+              "1": 7.615120459811825e-09,
+              "2": 9.869177698980447e-10
+            }
+          },
+          "attempts_by_shift": {
+            "0": 93,
+            "0.1": 382,
+            "0.4": 240,
+            "1": 36,
+            "2": 6
+          },
+          "outputs_sha256": "f1d45a6bc22ee98f505800aeadc200c2511df35341c7ca38ddb6d30fabd554fc"
+        }
+      ]
+    },
+    "scipy_radau": {
+      "what": "scipy.integrate.solve_ivp(method='Radau') with the analytic Jacobian A(t, p), one call per member in a Python loop, float64, outputs on the save grid from SciPy's dense output (t_eval); right-hand side and Jacobian are assembled from the same blocks in NumPy; one timed run",
+      "matching_rule": "the loosest tolerance of the sweep whose worst error over the five shifts, in units of omnitool's rtol * ymax + atol, is no larger than omnitool's on cuda in that save mode; atol = rtol * (omnitool's atol / rtol)",
+      "per_member_rule": "information only, no ratio is formed with it: the loosest tolerance of the sweep whose error is no larger than omnitool's for every one of the five shifts",
+      "sweep": [
+        {
+          "rtol": 0.001,
+          "atol": 1.0000000000000003e-05,
+          "all_success": true,
+          "worst_units": 5471.691619376538,
+          "units_by_shift": {
+            "0": 2687.708394208073,
+            "0.1": 5471.691619376538,
+            "0.4": 105.74242660165802,
+            "1": 6.014510979022177,
+            "2": 0.9647550527748922
+          },
+          "max_error": 4.663595765538875e-05,
+          "wall_s_five_members": 0.007082600030116737,
+          "nfev": 267,
+          "njev": 8,
+          "nlu": 56
+        },
+        {
+          "rtol": 0.0003,
+          "atol": 3e-06,
+          "all_success": true,
+          "worst_units": 4334.885613069517,
+          "units_by_shift": {
+            "0": 548.1353765738606,
+            "0.1": 4334.885613069517,
+            "0.4": 106.39000926651104,
+            "1": 6.031031548655447,
+            "2": 0.9613873806944796
+          },
+          "max_error": 9.51100880824951e-06,
+          "wall_s_five_members": 0.009139900095760822,
+          "nfev": 373,
+          "njev": 9,
+          "nlu": 70
+        },
+        {
+          "rtol": 0.0001,
+          "atol": 1.0000000000000002e-06,
+          "all_success": true,
+          "worst_units": 3711.5584506934865,
+          "units_by_shift": {
+            "0": 121.99057562252047,
+            "0.1": 3711.5584506934865,
+            "0.4": 103.92721159094677,
+            "1": 6.098844491784781,
+            "2": 0.9506441016240851
+          },
+          "max_error": 6.4623719601096654e-06,
+          "wall_s_five_members": 0.01265889999922365,
+          "nfev": 538,
+          "njev": 8,
+          "nlu": 72
+        },
+        {
+          "rtol": 3e-05,
+          "atol": 3.0000000000000004e-07,
+          "all_success": true,
+          "worst_units": 1599.7144806134947,
+          "units_by_shift": {
+            "0": 53.6091541432981,
+            "0.1": 1599.7144806134947,
+            "0.4": 104.18823041870581,
+            "1": 6.094313242195301,
+            "2": 0.93863677063195
+          },
+          "max_error": 2.785339404197299e-06,
+          "wall_s_five_members": 0.02200620004441589,
+          "nfev": 982,
+          "njev": 8,
+          "nlu": 82
+        },
+        {
+          "rtol": 1e-05,
+          "atol": 1.0000000000000002e-07,
+          "all_success": true,
+          "worst_units": 731.922900452329,
+          "units_by_shift": {
+            "0": 12.040592655021085,
+            "0.1": 731.922900452329,
+            "0.4": 103.46980182593722,
+            "1": 6.09857641167546,
+            "2": 0.9584704550381399
+          },
+          "max_error": 1.2743859733534574e-06,
+          "wall_s_five_members": 0.039840999990701675,
+          "nfev": 1791,
+          "njev": 10,
+          "nlu": 92
+        },
+        {
+          "rtol": 3e-06,
+          "atol": 3.0000000000000004e-08,
+          "all_success": true,
+          "worst_units": 210.45290211593922,
+          "units_by_shift": {
+            "0": 4.331977935584522,
+            "0.1": 210.45290211593922,
+            "0.4": 103.52759383954924,
+            "1": 6.0958264484863545,
+            "2": 0.9520146792660333
+          },
+          "max_error": 3.6642961484376886e-07,
+          "wall_s_five_members": 0.06434050004463643,
+          "nfev": 3046,
+          "njev": 11,
+          "nlu": 86
+        },
+        {
+          "rtol": 1e-06,
+          "atol": 1.0000000000000002e-08,
+          "all_success": true,
+          "worst_units": 80.17461744315418,
+          "units_by_shift": {
+            "0": 1.1394726845065204,
+            "0.1": 48.4874397036178,
+            "0.4": 80.17461744315418,
+            "1": 6.095703667554331,
+            "2": 0.9511574101160253
+          },
+          "max_error": 9.519612303605308e-08,
+          "wall_s_five_members": 0.09258099994622171,
+          "nfev": 4368,
+          "njev": 11,
+          "nlu": 94
+        },
+        {
+          "rtol": 3e-07,
+          "atol": 3e-09,
+          "all_success": true,
+          "worst_units": 75.19033978471626,
+          "units_by_shift": {
+            "0": 0.3293667886594361,
+            "0.1": 10.719910633679254,
+            "0.4": 75.19033978471626,
+            "1": 6.095744995574236,
+            "2": 0.9517922677376822
+          },
+          "max_error": 8.927799178266822e-08,
+          "wall_s_five_members": 0.13523500005248934,
+          "nfev": 6437,
+          "njev": 11,
+          "nlu": 98
+        },
+        {
+          "rtol": 1e-07,
+          "atol": 1e-09,
+          "all_success": true,
+          "worst_units": 33.12292042859357,
+          "units_by_shift": {
+            "0": 0.14028718017185368,
+            "0.1": 2.6643575310057117,
+            "0.4": 33.12292042859357,
+            "1": 6.0957653652371455,
+            "2": 0.9517919529649769
+          },
+          "max_error": 3.932882636664239e-08,
+          "wall_s_five_members": 0.24026029999367893,
+          "nfev": 10878,
+          "njev": 11,
+          "nlu": 106
+        },
+        {
+          "rtol": 3e-08,
+          "atol": 3e-10,
+          "all_success": true,
+          "worst_units": 9.362909016867933,
+          "units_by_shift": {
+            "0": 0.03677732951181873,
+            "0.1": 0.5587896599603286,
+            "0.4": 9.362909016867933,
+            "1": 5.8072838454500895,
+            "2": 0.9518026977836297
+          },
+          "max_error": 1.1117142397057194e-08,
+          "wall_s_five_members": 0.40533740003593266,
+          "nfev": 19693,
+          "njev": 11,
+          "nlu": 130
+        },
+        {
+          "rtol": 1e-08,
+          "atol": 1.0000000000000002e-10,
+          "all_success": true,
+          "worst_units": 4.342954105642877,
+          "units_by_shift": {
+            "0": 0.010426862827795333,
+            "0.1": 0.15028743179585416,
+            "0.4": 2.531458234797472,
+            "1": 4.342954105642877,
+            "2": 0.9517922581506753
+          },
+          "max_error": 4.668636690313512e-09,
+          "wall_s_five_members": 0.6534928999608383,
+          "nfev": 30506,
+          "njev": 14,
+          "nlu": 128
+        },
+        {
+          "rtol": 3e-09,
+          "atol": 3.0000000000000006e-11,
+          "all_success": true,
+          "worst_units": 2.218041112895331,
+          "units_by_shift": {
+            "0": 0.005844169422764431,
+            "0.1": 0.03249461524626349,
+            "0.4": 0.5710838851669306,
+            "1": 2.218041112895331,
+            "2": 0.7481875618404028
+          },
+          "max_error": 2.384374291874792e-09,
+          "wall_s_five_members": 1.0270784000167623,
+          "nfev": 50080,
+          "njev": 14,
+          "nlu": 138
+        },
+        {
+          "rtol": 1e-09,
+          "atol": 1.0000000000000001e-11,
+          "all_success": true,
+          "worst_units": 0.7638082353543233,
+          "units_by_shift": {
+            "0": 0.0014133348754989544,
+            "0.1": 0.008957368832206724,
+            "0.4": 0.14104795564762146,
+            "1": 0.7638082353543233,
+            "2": 0.7168701530193967
+          },
+          "max_error": 8.210869986642315e-10,
+          "wall_s_five_members": 1.5950272999471053,
+          "nfev": 78086,
+          "njev": 12,
+          "nlu": 126
+        }
+      ],
+      "matched": {
+        "clip": {
+          "omnitool_worst_units": 57.568318395356734,
+          "rtol": 1e-07,
+          "atol": 1e-09,
+          "radau_worst_units": 33.12292042859357
+        },
+        "dense": {
+          "omnitool_worst_units": 58.44887354546586,
+          "rtol": 1e-07,
+          "atol": 1e-09,
+          "radau_worst_units": 33.12292042859357
+        }
+      },
+      "matched_per_member": {
+        "clip": {
+          "omnitool_units_by_shift": {
+            "0": 0.05692774609056683,
+            "0.1": 10.283118491169876,
+            "0.4": 57.568318395356734,
+            "1": 7.308809124872843,
+            "2": 0.9559136004278624
+          },
+          "rtol": 3e-08,
+          "atol": 3e-10,
+          "radau_units_by_shift": {
+            "0": 0.03677732951181873,
+            "0.1": 0.5587896599603286,
+            "0.4": 9.362909016867933,
+            "1": 5.8072838454500895,
+            "2": 0.9518026977836297
+          }
+        },
+        "dense": {
+          "omnitool_units_by_shift": {
+            "0": 0.09844632299239117,
+            "0.1": 10.497821245452428,
+            "0.4": 58.44887354546586,
+            "1": 7.08389212090965,
+            "2": 0.9512470719154142
+          },
+          "rtol": 3e-09,
+          "atol": 3.0000000000000006e-11,
+          "radau_units_by_shift": {
+            "0": 0.005844169422764431,
+            "0.1": 0.03249461524626349,
+            "0.4": 0.5710838851669306,
+            "1": 2.218041112895331,
+            "2": 0.7481875618404028
+          }
+        }
+      },
+      "runs": [
+        {
+          "n_members": 1024,
+          "rtol": 1e-07,
+          "atol": 1e-09,
+          "wall_s": 46.80487900006119,
+          "accuracy": {
+            "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+            "n_checked": 1024,
+            "max_error": 3.932882636664239e-08,
+            "worst_units": 33.12292042859357,
+            "worst_fraction_of_bound": 0.16561460214296783,
+            "worst_member": 2,
+            "worst_shift": 0.4,
+            "worst_member_error": 3.932882636664239e-08,
+            "worst_member_bound": 2.3747197323030453e-07,
+            "units_by_shift": {
+              "0": 0.14028718017185368,
+              "0.1": 2.6643575310057117,
+              "0.4": 33.12292042859357,
+              "1": 6.0957653652371455,
+              "2": 0.9517919529649769
+            },
+            "max_error_by_shift": {
+              "0": 2.4342026866408517e-09,
+              "0.1": 4.6390403462085364e-09,
+              "0.4": 3.932882636664239e-08,
+              "1": 6.552893064817634e-09,
+              "2": 9.874830833756582e-10
+            }
+          },
+          "outputs_sha256": "f05b7e1cb82f1cea1dd04c9f7030630928cd3fc3ee0dffc54683185359f549c0",
+          "nfev": 2229939,
+          "njev": 2254,
+          "nlu": 21718
+        },
+        {
+          "n_members": 1024,
+          "rtol": 3e-08,
+          "atol": 3e-10,
+          "wall_s": 84.50441639998462,
+          "accuracy": {
+            "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+            "n_checked": 1024,
+            "max_error": 1.1117142397057194e-08,
+            "worst_units": 9.362909016867933,
+            "worst_fraction_of_bound": 0.046814545084339666,
+            "worst_member": 2,
+            "worst_shift": 0.4,
+            "worst_member_error": 1.1117142397057194e-08,
+            "worst_member_bound": 2.3747197323030453e-07,
+            "units_by_shift": {
+              "0": 0.03677732951181873,
+              "0.1": 0.5587896599603286,
+              "0.4": 9.362909016867933,
+              "1": 5.8072838454500895,
+              "2": 0.9518026977836297
+            },
+            "max_error_by_shift": {
+              "0": 6.381443706793277e-10,
+              "0.1": 9.729354065411862e-10,
+              "0.4": 1.1117142397057194e-08,
+              "1": 6.242778019851971e-09,
+              "2": 9.874942311129557e-10
+            }
+          },
+          "outputs_sha256": "f1e8ac9387ae387d19a429eb836ba61410fc38408b4d3c30e2b1dc6743212ed7",
+          "nfev": 4037007,
+          "njev": 2254,
+          "nlu": 26636
+        },
+        {
+          "n_members": 1024,
+          "rtol": 3e-09,
+          "atol": 3.0000000000000006e-11,
+          "wall_s": 211.92112359998282,
+          "accuracy": {
+            "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+            "n_checked": 1024,
+            "max_error": 2.384374291874792e-09,
+            "worst_units": 2.218041112895331,
+            "worst_fraction_of_bound": 0.011090205564476653,
+            "worst_member": 3,
+            "worst_shift": 1.0,
+            "worst_member_error": 2.384374291874792e-09,
+            "worst_member_bound": 2.1499820521922944e-07,
+            "units_by_shift": {
+              "0": 0.005844169422764431,
+              "0.1": 0.03249461524626349,
+              "0.4": 0.5710838851669306,
+              "1": 2.218041112895331,
+              "2": 0.7481875618404028
+            },
+            "max_error_by_shift": {
+              "0": 1.0140550898984912e-10,
+              "0.1": 5.6577928978262275e-11,
+              "0.4": 6.780820854530984e-10,
+              "1": 2.384374291874792e-09,
+              "2": 7.762437560098424e-10
+            }
+          },
+          "outputs_sha256": "1b6c4b80902dc2b76e1d02ec38796881199c0449bc0325ebd4a67f49be8cd9ad",
+          "nfev": 10265354,
+          "njev": 2867,
+          "nlu": 28250
+        }
+      ]
+    },
+    "cpu_speed_check": {
+      "what": "best of three solves of the five distinct members on the cpu backend (clip), before and after the baselines; steady when the two agree within 25 %",
+      "before_s": 0.17924930003937334,
+      "after_s": 0.17794449999928474,
+      "after_over_before": 0.9927207523834013,
+      "steady": true
+    },
+    "cap_members": 1024,
+    "cpu_affinity": {
+      "requested": "0xffff",
+      "mask": "0xffff",
+      "logical_cpus": 16,
+      "note": "bit i is logical CPU i; the logical CPUs this process may run on. The CPU baselines are single-threaded and take whichever of them the system gives"
+    },
+    "cap_rule": "the baselines run only for sizes up to cap_members, over the whole batch; a larger size has no baseline and no ratio, and nothing is extrapolated to it"
+  },
+  "configurations": [
+    {
+      "n_members": 1024,
+      "method": "rodas5p",
+      "save_mode": "clip",
+      "sort_key_used": false,
+      "sort_key": null,
+      "status": "run",
+      "inputs_sha256": "49ee7981509154db9bacf61ce1a29872af60539c759b4dcc266a2594477009f0",
+      "device_memory": {
+        "estimated_bytes": 887022232,
+        "estimate": "the driver's thread-local reservation, a chunk as large as the batch for the timed solves and a gate sample with the state saved",
+        "already_held_bytes": 886434816,
+        "free_mib_before": 16736,
+        "used_mib_before": 7403,
+        "would_stay_free_bytes": 17548380520
+      },
+      "launch_budget": {
+        "calibration_members": 1024,
+        "calibration_attempts": 16,
+        "calibration_launch_s": 0.005035099922679365,
+        "max_launch_steps": 512,
+        "predicted_launch_s": 0.16112319752573967
+      },
+      "max_launch_steps": 512,
+      "chunk_search": [
+        {
+          "chunk_size": 1024,
+          "n_chunks": 1,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 1024,
+          "launches": 1,
+          "longest_launch_s": 0.12224250007420778
+        }
+      ],
+      "chunk_size": 1024,
+      "n_chunks": 1,
+      "n_launches": 1,
+      "longest_launch_s": 0.12182640004903078,
+      "total_launch_s": 0.12127969996072352,
+      "lane_utilisation": 0.44736231435643564,
+      "n_lu_total": 185072,
+      "n_solve_total": 1480576,
+      "gate": {
+        "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+        "n_checked": 1024,
+        "max_error": 6.835431082447902e-08,
+        "worst_units": 57.568318395356734,
+        "worst_fraction_of_bound": 0.28784159197678366,
+        "worst_member": 2,
+        "worst_shift": 0.4,
+        "worst_member_error": 6.835431082447902e-08,
+        "worst_member_bound": 2.3747197323030453e-07,
+        "units_by_shift": {
+          "0": 0.05692774609056683,
+          "0.1": 10.283118491169876,
+          "0.4": 57.568318395356734,
+          "1": 7.308809124872843,
+          "2": 0.9559136004278624
+        },
+        "max_error_by_shift": {
+          "0": 9.877857143347768e-10,
+          "0.1": 1.7904429495756678e-08,
+          "0.4": 6.835431082447902e-08,
+          "1": 7.85690422068794e-09,
+          "2": 9.917592879942819e-10
+        },
+        "n_members": 1024,
+        "sample": "all members",
+        "attempts_by_shift": {
+          "0": 113,
+          "0.1": 404,
+          "0.4": 271,
+          "1": 72,
+          "2": 43
+        }
+      },
+      "gpu": {
+        "repeats": 5,
+        "warmup": "the last chunk-size probe, which held the whole batch",
+        "runs": [
+          {
+            "total_s": 0.12330470001325011,
+            "kernel_s": 0.12129580008331686,
+            "between_launches_s": 2.00001522898674e-07,
+            "outside_chunks_s": 0.0020086999284103513,
+            "not_kernel_s": 0.00200889992993325,
+            "longest_launch_s": 0.12129580008331686,
+            "celsius_before": 51,
+            "celsius_after": 51,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.1238588000414893,
+            "kernel_s": 0.12182640004903078,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.0020320999901741743,
+            "not_kernel_s": 0.0020323999924585223,
+            "longest_launch_s": 0.12182640004903078,
+            "celsius_before": 51,
+            "celsius_after": 51,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.12278850004076958,
+            "kernel_s": 0.12110640003811568,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.0016818000003695488,
+            "not_kernel_s": 0.0016821000026538968,
+            "longest_launch_s": 0.12110640003811568,
+            "celsius_before": 51,
+            "celsius_after": 52,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.12289699993561953,
+            "kernel_s": 0.12127969996072352,
+            "between_launches_s": 5.00003807246685e-07,
+            "outside_chunks_s": 0.001616799971088767,
+            "not_kernel_s": 0.0016172999748960137,
+            "longest_launch_s": 0.12127969996072352,
+            "celsius_before": 52,
+            "celsius_after": 52,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.1228208999382332,
+            "kernel_s": 0.12059760000556707,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.002222999930381775,
+            "not_kernel_s": 0.002223299932666123,
+            "longest_launch_s": 0.12059760000556707,
+            "celsius_before": 52,
+            "celsius_after": 53,
+            "waited_s": 0.0
+          }
+        ],
+        "summary": {
+          "total_s": {
+            "median": 0.12289699993561953,
+            "min": 0.12278850004076958,
+            "max": 0.1238588000414893
+          },
+          "kernel_s": {
+            "median": 0.12127969996072352,
+            "min": 0.12059760000556707,
+            "max": 0.12182640004903078
+          },
+          "between_launches_s": {
+            "median": 3.00002284348011e-07,
+            "min": 2.00001522898674e-07,
+            "max": 5.00003807246685e-07
+          },
+          "outside_chunks_s": {
+            "median": 0.0020086999284103513,
+            "min": 0.001616799971088767,
+            "max": 0.002222999930381775
+          },
+          "not_kernel_s": {
+            "median": 0.00200889992993325,
+            "min": 0.0016172999748960137,
+            "max": 0.002223299932666123
+          },
+          "longest_launch_s": {
+            "median": 0.12127969996072352,
+            "min": 0.12059760000556707,
+            "max": 0.12182640004903078
+          }
+        },
+        "outputs_sha256": "fa3e492e8e0fb585a5cb0369607ece33015fdb7ad86407bddf6f546fe0eaa2b7",
+        "lane_utilisation": 0.44736231435643564,
+        "n_chunks": 1,
+        "n_launches": 1,
+        "chunk_launches": {
+          "min": 1,
+          "max": 1
+        },
+        "n_lu_total": 185072,
+        "n_solve_total": 1480576,
+        "n_fev_total": 1482624,
+        "n_accepted_total": 181177,
+        "n_rejected_total": 3895,
+        "attempts_by_shift": {
+          "0": 113,
+          "0.1": 404,
+          "0.4": 271,
+          "1": 72,
+          "2": 43
+        },
+        "cool_down": {
+          "predicted_solve_s": 0.12224250007420778,
+          "cool_to_c": 65
+        }
+      },
+      "device_work": {
+        "what": "every device solve of this configuration: the calibration launch, the chunk-size probes, the gate, the warm-up and the timed solves",
+        "solves": 8,
+        "launches": 8,
+        "longest_launch_s": 0.12224250007420778,
+        "hottest_c": 53
+      },
+      "gpu_temperature_c": 53,
+      "cpu_baselines": {
+        "n_members": 1024,
+        "ratio_rule": "CPU wall time over GPU time, both over the whole batch",
+        "cpu_backend": {
+          "wall_s": 37.28328850003891,
+          "worst_units": 57.56831839550329,
+          "omnitool_worst_units": 57.568318395356734,
+          "ratio_wall_over_gpu_kernel": 307.41573826545675,
+          "ratio_wall_over_gpu_total": 303.3702085451233
+        },
+        "scipy_radau": {
+          "rtol": 1e-07,
+          "atol": 1e-09,
+          "wall_s": 46.80487900006119,
+          "worst_units": 33.12292042859357,
+          "omnitool_worst_units": 57.568318395356734,
+          "ratio_wall_over_gpu_kernel": 385.9250889903172,
+          "ratio_wall_over_gpu_total": 380.84639189386445
+        },
+        "scipy_radau_matched_per_member": {
+          "note": "information only; no ratio is formed with it",
+          "rtol": 3e-08,
+          "atol": 3e-10,
+          "wall_s": 84.50441639998462,
+          "units_by_shift": {
+            "0": 0.03677732951181873,
+            "0.1": 0.5587896599603286,
+            "0.4": 9.362909016867933,
+            "1": 5.8072838454500895,
+            "2": 0.9518026977836297
+          },
+          "omnitool_units_by_shift": {
+            "0": 0.05692774609056683,
+            "0.1": 10.283118491169876,
+            "0.4": 57.568318395356734,
+            "1": 7.308809124872843,
+            "2": 0.9559136004278624
+          }
+        }
+      }
+    },
+    {
+      "n_members": 1024,
+      "method": "rodas5p",
+      "save_mode": "clip",
+      "sort_key_used": true,
+      "sort_key": "shift",
+      "status": "run",
+      "inputs_sha256": "a7ef9f0126302a7e1ee8ab2aba34e3dc033dc9adf7e093a20c64f234802e7ed8",
+      "device_memory": {
+        "estimated_bytes": 887022232,
+        "estimate": "the driver's thread-local reservation, a chunk as large as the batch for the timed solves and a gate sample with the state saved",
+        "already_held_bytes": 886434816,
+        "free_mib_before": 16736,
+        "used_mib_before": 7403,
+        "would_stay_free_bytes": 17548380520
+      },
+      "launch_budget": {
+        "calibration_members": 1024,
+        "calibration_attempts": 16,
+        "calibration_launch_s": 0.004890499985776842,
+        "max_launch_steps": 512,
+        "predicted_launch_s": 0.15649599954485893
+      },
+      "max_launch_steps": 512,
+      "chunk_search": [
+        {
+          "chunk_size": 1024,
+          "n_chunks": 1,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 1024,
+          "launches": 1,
+          "longest_launch_s": 0.11371780000627041
+        }
+      ],
+      "chunk_size": 1024,
+      "n_chunks": 1,
+      "n_launches": 1,
+      "longest_launch_s": 0.11563569994177669,
+      "total_launch_s": 0.11442239989992231,
+      "lane_utilisation": 0.9492040045954374,
+      "n_lu_total": 185072,
+      "n_solve_total": 1480576,
+      "gate": {
+        "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+        "n_checked": 1024,
+        "max_error": 6.835431082447902e-08,
+        "worst_units": 57.568318395356734,
+        "worst_fraction_of_bound": 0.28784159197678366,
+        "worst_member": 2,
+        "worst_shift": 0.4,
+        "worst_member_error": 6.835431082447902e-08,
+        "worst_member_bound": 2.3747197323030453e-07,
+        "units_by_shift": {
+          "0": 0.05692774609056683,
+          "0.1": 10.283118491169876,
+          "0.4": 57.568318395356734,
+          "1": 7.308809124872843,
+          "2": 0.9559136004278624
+        },
+        "max_error_by_shift": {
+          "0": 9.877857143347768e-10,
+          "0.1": 1.7904429495756678e-08,
+          "0.4": 6.835431082447902e-08,
+          "1": 7.85690422068794e-09,
+          "2": 9.917592879942819e-10
+        },
+        "n_members": 1024,
+        "sample": "all members",
+        "attempts_by_shift": {
+          "0": 113,
+          "0.1": 404,
+          "0.4": 271,
+          "1": 72,
+          "2": 43
+        }
+      },
+      "gpu": {
+        "repeats": 5,
+        "warmup": "the last chunk-size probe, which held the whole batch",
+        "runs": [
+          {
+            "total_s": 0.11649980000220239,
+            "kernel_s": 0.11492790002375841,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.0015715999761596322,
+            "not_kernel_s": 0.0015718999784439802,
+            "longest_launch_s": 0.11492790002375841,
+            "celsius_before": 53,
+            "celsius_after": 53,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.11767809989396483,
+            "kernel_s": 0.11563569994177669,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.002042099949903786,
+            "not_kernel_s": 0.002042399952188134,
+            "longest_launch_s": 0.11563569994177669,
+            "celsius_before": 53,
+            "celsius_after": 53,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.1161867999471724,
+            "kernel_s": 0.11431309999898076,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.0018733999459072948,
+            "not_kernel_s": 0.0018736999481916428,
+            "longest_launch_s": 0.11431309999898076,
+            "celsius_before": 53,
+            "celsius_after": 53,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.11630400002468377,
+            "kernel_s": 0.11442239989992231,
+            "between_launches_s": 4.00003045797348e-07,
+            "outside_chunks_s": 0.0018812001217156649,
+            "not_kernel_s": 0.0018816001247614622,
+            "longest_launch_s": 0.11442239989992231,
+            "celsius_before": 53,
+            "celsius_after": 54,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.115214699995704,
+            "kernel_s": 0.11336169997230172,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.0018527000211179256,
+            "not_kernel_s": 0.0018530000234022737,
+            "longest_launch_s": 0.11336169997230172,
+            "celsius_before": 54,
+            "celsius_after": 54,
+            "waited_s": 0.0
+          }
+        ],
+        "summary": {
+          "total_s": {
+            "median": 0.11630400002468377,
+            "min": 0.115214699995704,
+            "max": 0.11767809989396483
+          },
+          "kernel_s": {
+            "median": 0.11442239989992231,
+            "min": 0.11336169997230172,
+            "max": 0.11563569994177669
+          },
+          "between_launches_s": {
+            "median": 3.00002284348011e-07,
+            "min": 3.00002284348011e-07,
+            "max": 4.00003045797348e-07
+          },
+          "outside_chunks_s": {
+            "median": 0.0018733999459072948,
+            "min": 0.0015715999761596322,
+            "max": 0.002042099949903786
+          },
+          "not_kernel_s": {
+            "median": 0.0018736999481916428,
+            "min": 0.0015718999784439802,
+            "max": 0.002042399952188134
+          },
+          "longest_launch_s": {
+            "median": 0.11442239989992231,
+            "min": 0.11336169997230172,
+            "max": 0.11563569994177669
+          }
+        },
+        "outputs_sha256": "fa3e492e8e0fb585a5cb0369607ece33015fdb7ad86407bddf6f546fe0eaa2b7",
+        "lane_utilisation": 0.9492040045954374,
+        "n_chunks": 1,
+        "n_launches": 1,
+        "chunk_launches": {
+          "min": 1,
+          "max": 1
+        },
+        "n_lu_total": 185072,
+        "n_solve_total": 1480576,
+        "n_fev_total": 1482624,
+        "n_accepted_total": 181177,
+        "n_rejected_total": 3895,
+        "attempts_by_shift": {
+          "0": 113,
+          "0.1": 404,
+          "0.4": 271,
+          "1": 72,
+          "2": 43
+        },
+        "cool_down": {
+          "predicted_solve_s": 0.11371780000627041,
+          "cool_to_c": 65
+        }
+      },
+      "device_work": {
+        "what": "every device solve of this configuration: the calibration launch, the chunk-size probes, the gate, the warm-up and the timed solves",
+        "solves": 8,
+        "launches": 8,
+        "longest_launch_s": 0.11563569994177669,
+        "hottest_c": 54
+      },
+      "gpu_temperature_c": 54,
+      "cpu_baselines": {
+        "n_members": 1024,
+        "ratio_rule": "CPU wall time over GPU time, both over the whole batch",
+        "cpu_backend": {
+          "wall_s": 37.28328850003891,
+          "worst_units": 57.56831839550329,
+          "omnitool_worst_units": 57.568318395356734,
+          "ratio_wall_over_gpu_kernel": 325.83907113159773,
+          "ratio_wall_over_gpu_total": 320.5675513492751
+        },
+        "scipy_radau": {
+          "rtol": 1e-07,
+          "atol": 1e-09,
+          "wall_s": 46.80487900006119,
+          "worst_units": 33.12292042859357,
+          "omnitool_worst_units": 57.568318395356734,
+          "ratio_wall_over_gpu_kernel": 409.0534636661905,
+          "ratio_wall_over_gpu_total": 402.4356771059255
+        },
+        "scipy_radau_matched_per_member": {
+          "note": "information only; no ratio is formed with it",
+          "rtol": 3e-08,
+          "atol": 3e-10,
+          "wall_s": 84.50441639998462,
+          "units_by_shift": {
+            "0": 0.03677732951181873,
+            "0.1": 0.5587896599603286,
+            "0.4": 9.362909016867933,
+            "1": 5.8072838454500895,
+            "2": 0.9518026977836297
+          },
+          "omnitool_units_by_shift": {
+            "0": 0.05692774609056683,
+            "0.1": 10.283118491169876,
+            "0.4": 57.568318395356734,
+            "1": 7.308809124872843,
+            "2": 0.9559136004278624
+          }
+        }
+      }
+    },
+    {
+      "n_members": 1024,
+      "method": "rodas5p",
+      "save_mode": "dense",
+      "sort_key_used": false,
+      "sort_key": null,
+      "status": "run",
+      "inputs_sha256": "00e1f52f8e646fda7ea6739f6b5b4bc7ecd5af400ea65a570d4257ab9e2efc69",
+      "device_memory": {
+        "estimated_bytes": 887022232,
+        "estimate": "the driver's thread-local reservation, a chunk as large as the batch for the timed solves and a gate sample with the state saved",
+        "already_held_bytes": 886434816,
+        "free_mib_before": 16736,
+        "used_mib_before": 7403,
+        "would_stay_free_bytes": 17548380520
+      },
+      "launch_budget": {
+        "calibration_members": 1024,
+        "calibration_attempts": 16,
+        "calibration_launch_s": 0.005226599983870983,
+        "max_launch_steps": 512,
+        "predicted_launch_s": 0.16725119948387146
+      },
+      "max_launch_steps": 512,
+      "chunk_search": [
+        {
+          "chunk_size": 1024,
+          "n_chunks": 1,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 1024,
+          "launches": 1,
+          "longest_launch_s": 0.11458470008801669
+        }
+      ],
+      "chunk_size": 1024,
+      "n_chunks": 1,
+      "n_launches": 1,
+      "longest_launch_s": 0.11583379993680865,
+      "total_launch_s": 0.11551780009176582,
+      "lane_utilisation": 0.3967067858311518,
+      "n_lu_total": 155179,
+      "n_solve_total": 1241432,
+      "gate": {
+        "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+        "n_checked": 1024,
+        "max_error": 6.939984666965162e-08,
+        "worst_units": 58.44887354546586,
+        "worst_fraction_of_bound": 0.2922443677273293,
+        "worst_member": 2,
+        "worst_shift": 0.4,
+        "worst_member_error": 6.939984666965162e-08,
+        "worst_member_bound": 2.3747197323030453e-07,
+        "units_by_shift": {
+          "0": 0.09844632299239117,
+          "0.1": 10.497821245452428,
+          "0.4": 58.44887354546586,
+          "1": 7.08389212090965,
+          "2": 0.9512470719154142
+        },
+        "max_error_by_shift": {
+          "0": 1.708198166250341e-09,
+          "0.1": 1.827825873149851e-08,
+          "0.4": 6.939984666965162e-08,
+          "1": 7.615120459811077e-09,
+          "2": 9.869177698980447e-10
+        },
+        "n_members": 1024,
+        "sample": "all members",
+        "attempts_by_shift": {
+          "0": 93,
+          "0.1": 382,
+          "0.4": 240,
+          "1": 36,
+          "2": 6
+        }
+      },
+      "gpu": {
+        "repeats": 5,
+        "warmup": "the last chunk-size probe, which held the whole batch",
+        "runs": [
+          {
+            "total_s": 0.11724759999196976,
+            "kernel_s": 0.11549639992881566,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.0017509000608697534,
+            "not_kernel_s": 0.0017512000631541014,
+            "longest_launch_s": 0.11549639992881566,
+            "celsius_before": 54,
+            "celsius_after": 54,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.11755800002720207,
+            "kernel_s": 0.11580020003020763,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.0017574999947100878,
+            "not_kernel_s": 0.0017577999969944358,
+            "longest_launch_s": 0.11580020003020763,
+            "celsius_before": 54,
+            "celsius_after": 54,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.11689790000673383,
+            "kernel_s": 0.11551780009176582,
+            "between_launches_s": 2.00001522898674e-07,
+            "outside_chunks_s": 0.001379899913445115,
+            "not_kernel_s": 0.0013800999149680138,
+            "longest_launch_s": 0.11551780009176582,
+            "celsius_before": 54,
+            "celsius_after": 55,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.11668690002989024,
+            "kernel_s": 0.11529400001745671,
+            "between_launches_s": 4.00003045797348e-07,
+            "outside_chunks_s": 0.0013925000093877316,
+            "not_kernel_s": 0.001392900012433529,
+            "longest_launch_s": 0.11529400001745671,
+            "celsius_before": 55,
+            "celsius_after": 55,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.11722949997056276,
+            "kernel_s": 0.11583379993680865,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.0013954000314697623,
+            "not_kernel_s": 0.0013957000337541103,
+            "longest_launch_s": 0.11583379993680865,
+            "celsius_before": 55,
+            "celsius_after": 55,
+            "waited_s": 0.0
+          }
+        ],
+        "summary": {
+          "total_s": {
+            "median": 0.11722949997056276,
+            "min": 0.11668690002989024,
+            "max": 0.11755800002720207
+          },
+          "kernel_s": {
+            "median": 0.11551780009176582,
+            "min": 0.11529400001745671,
+            "max": 0.11583379993680865
+          },
+          "between_launches_s": {
+            "median": 3.00002284348011e-07,
+            "min": 2.00001522898674e-07,
+            "max": 4.00003045797348e-07
+          },
+          "outside_chunks_s": {
+            "median": 0.0013954000314697623,
+            "min": 0.001379899913445115,
+            "max": 0.0017574999947100878
+          },
+          "not_kernel_s": {
+            "median": 0.0013957000337541103,
+            "min": 0.0013800999149680138,
+            "max": 0.0017577999969944358
+          },
+          "longest_launch_s": {
+            "median": 0.11551780009176582,
+            "min": 0.11529400001745671,
+            "max": 0.11583379993680865
+          }
+        },
+        "outputs_sha256": "f63696af68164e0f72dd1d8f96c6b9712aa49726aa56b0ba9dc604f01057f110",
+        "lane_utilisation": 0.3967067858311518,
+        "n_chunks": 1,
+        "n_launches": 1,
+        "chunk_launches": {
+          "min": 1,
+          "max": 1
+        },
+        "n_lu_total": 155179,
+        "n_solve_total": 1241432,
+        "n_fev_total": 1243480,
+        "n_accepted_total": 152309,
+        "n_rejected_total": 2870,
+        "attempts_by_shift": {
+          "0": 93,
+          "0.1": 382,
+          "0.4": 240,
+          "1": 36,
+          "2": 6
+        },
+        "cool_down": {
+          "predicted_solve_s": 0.11458470008801669,
+          "cool_to_c": 65
+        }
+      },
+      "device_work": {
+        "what": "every device solve of this configuration: the calibration launch, the chunk-size probes, the gate, the warm-up and the timed solves",
+        "solves": 8,
+        "launches": 8,
+        "longest_launch_s": 0.11617699998896569,
+        "hottest_c": 55
+      },
+      "gpu_temperature_c": 55,
+      "cpu_baselines": {
+        "n_members": 1024,
+        "ratio_rule": "CPU wall time over GPU time, both over the whole batch",
+        "cpu_backend": {
+          "wall_s": 33.00644839997403,
+          "worst_units": 58.44887354556256,
+          "omnitool_worst_units": 58.44887354546586,
+          "ratio_wall_over_gpu_kernel": 285.7260818138343,
+          "ratio_wall_over_gpu_total": 281.554117421487
+        },
+        "scipy_radau": {
+          "rtol": 1e-07,
+          "atol": 1e-09,
+          "wall_s": 46.80487900006119,
+          "worst_units": 33.12292042859357,
+          "omnitool_worst_units": 58.44887354546586,
+          "ratio_wall_over_gpu_kernel": 405.1746048044545,
+          "ratio_wall_over_gpu_total": 399.2585399734219
+        },
+        "scipy_radau_matched_per_member": {
+          "note": "information only; no ratio is formed with it",
+          "rtol": 3e-09,
+          "atol": 3.0000000000000006e-11,
+          "wall_s": 211.92112359998282,
+          "units_by_shift": {
+            "0": 0.005844169422764431,
+            "0.1": 0.03249461524626349,
+            "0.4": 0.5710838851669306,
+            "1": 2.218041112895331,
+            "2": 0.7481875618404028
+          },
+          "omnitool_units_by_shift": {
+            "0": 0.09844632299239117,
+            "0.1": 10.497821245452428,
+            "0.4": 58.44887354546586,
+            "1": 7.08389212090965,
+            "2": 0.9512470719154142
+          }
+        }
+      }
+    },
+    {
+      "n_members": 1024,
+      "method": "rodas5p",
+      "save_mode": "dense",
+      "sort_key_used": true,
+      "sort_key": "shift",
+      "status": "run",
+      "inputs_sha256": "e1032ab0289fcabab4edbe966ab3bc7243e66a4073949e8ed45d3cd9cb603b90",
+      "device_memory": {
+        "estimated_bytes": 887022232,
+        "estimate": "the driver's thread-local reservation, a chunk as large as the batch for the timed solves and a gate sample with the state saved",
+        "already_held_bytes": 886434816,
+        "free_mib_before": 16736,
+        "used_mib_before": 7403,
+        "would_stay_free_bytes": 17548380520
+      },
+      "launch_budget": {
+        "calibration_members": 1024,
+        "calibration_attempts": 16,
+        "calibration_launch_s": 0.005747599992901087,
+        "max_launch_steps": 512,
+        "predicted_launch_s": 0.18392319977283478
+      },
+      "max_launch_steps": 512,
+      "chunk_search": [
+        {
+          "chunk_size": 1024,
+          "n_chunks": 1,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 1024,
+          "launches": 1,
+          "longest_launch_s": 0.11020660004578531
+        }
+      ],
+      "chunk_size": 1024,
+      "n_chunks": 1,
+      "n_launches": 1,
+      "longest_launch_s": 0.1131040999898687,
+      "total_launch_s": 0.11074169992934912,
+      "lane_utilisation": 0.9390673412083657,
+      "n_lu_total": 155179,
+      "n_solve_total": 1241432,
+      "gate": {
+        "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+        "n_checked": 1024,
+        "max_error": 6.939984666965162e-08,
+        "worst_units": 58.44887354546586,
+        "worst_fraction_of_bound": 0.2922443677273293,
+        "worst_member": 2,
+        "worst_shift": 0.4,
+        "worst_member_error": 6.939984666965162e-08,
+        "worst_member_bound": 2.3747197323030453e-07,
+        "units_by_shift": {
+          "0": 0.09844632299239117,
+          "0.1": 10.497821245452428,
+          "0.4": 58.44887354546586,
+          "1": 7.08389212090965,
+          "2": 0.9512470719154142
+        },
+        "max_error_by_shift": {
+          "0": 1.708198166250341e-09,
+          "0.1": 1.827825873149851e-08,
+          "0.4": 6.939984666965162e-08,
+          "1": 7.615120459811077e-09,
+          "2": 9.869177698980447e-10
+        },
+        "n_members": 1024,
+        "sample": "all members",
+        "attempts_by_shift": {
+          "0": 93,
+          "0.1": 382,
+          "0.4": 240,
+          "1": 36,
+          "2": 6
+        }
+      },
+      "gpu": {
+        "repeats": 5,
+        "warmup": "the last chunk-size probe, which held the whole batch",
+        "runs": [
+          {
+            "total_s": 0.11255740001797676,
+            "kernel_s": 0.11074169992934912,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.0018154000863432884,
+            "not_kernel_s": 0.0018157000886276364,
+            "longest_launch_s": 0.11074169992934912,
+            "celsius_before": 54,
+            "celsius_after": 54,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.11388139997143298,
+            "kernel_s": 0.11243630002718419,
+            "between_launches_s": 2.00001522898674e-07,
+            "outside_chunks_s": 0.0014448999427258968,
+            "not_kernel_s": 0.0014450999442487955,
+            "longest_launch_s": 0.11243630002718419,
+            "celsius_before": 54,
+            "celsius_after": 55,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.11484519997611642,
+            "kernel_s": 0.1131040999898687,
+            "between_launches_s": 5.00003807246685e-07,
+            "outside_chunks_s": 0.0017405999824404716,
+            "not_kernel_s": 0.0017410999862477183,
+            "longest_launch_s": 0.1131040999898687,
+            "celsius_before": 55,
+            "celsius_after": 55,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.1111191000090912,
+            "kernel_s": 0.10944739996921271,
+            "between_launches_s": 2.00001522898674e-07,
+            "outside_chunks_s": 0.001671500038355589,
+            "not_kernel_s": 0.0016717000398784876,
+            "longest_launch_s": 0.10944739996921271,
+            "celsius_before": 55,
+            "celsius_after": 55,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.11193789995741099,
+            "kernel_s": 0.1105180000886321,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.0014195998664945364,
+            "not_kernel_s": 0.0014198998687788844,
+            "longest_launch_s": 0.1105180000886321,
+            "celsius_before": 55,
+            "celsius_after": 55,
+            "waited_s": 0.0
+          }
+        ],
+        "summary": {
+          "total_s": {
+            "median": 0.11255740001797676,
+            "min": 0.1111191000090912,
+            "max": 0.11484519997611642
+          },
+          "kernel_s": {
+            "median": 0.11074169992934912,
+            "min": 0.10944739996921271,
+            "max": 0.1131040999898687
+          },
+          "between_launches_s": {
+            "median": 3.00002284348011e-07,
+            "min": 2.00001522898674e-07,
+            "max": 5.00003807246685e-07
+          },
+          "outside_chunks_s": {
+            "median": 0.001671500038355589,
+            "min": 0.0014195998664945364,
+            "max": 0.0018154000863432884
+          },
+          "not_kernel_s": {
+            "median": 0.0016717000398784876,
+            "min": 0.0014198998687788844,
+            "max": 0.0018157000886276364
+          },
+          "longest_launch_s": {
+            "median": 0.11074169992934912,
+            "min": 0.10944739996921271,
+            "max": 0.1131040999898687
+          }
+        },
+        "outputs_sha256": "f63696af68164e0f72dd1d8f96c6b9712aa49726aa56b0ba9dc604f01057f110",
+        "lane_utilisation": 0.9390673412083657,
+        "n_chunks": 1,
+        "n_launches": 1,
+        "chunk_launches": {
+          "min": 1,
+          "max": 1
+        },
+        "n_lu_total": 155179,
+        "n_solve_total": 1241432,
+        "n_fev_total": 1243480,
+        "n_accepted_total": 152309,
+        "n_rejected_total": 2870,
+        "attempts_by_shift": {
+          "0": 93,
+          "0.1": 382,
+          "0.4": 240,
+          "1": 36,
+          "2": 6
+        },
+        "cool_down": {
+          "predicted_solve_s": 0.11020660004578531,
+          "cool_to_c": 65
+        }
+      },
+      "device_work": {
+        "what": "every device solve of this configuration: the calibration launch, the chunk-size probes, the gate, the warm-up and the timed solves",
+        "solves": 8,
+        "launches": 8,
+        "longest_launch_s": 0.1131040999898687,
+        "hottest_c": 55
+      },
+      "gpu_temperature_c": 55,
+      "cpu_baselines": {
+        "n_members": 1024,
+        "ratio_rule": "CPU wall time over GPU time, both over the whole batch",
+        "cpu_backend": {
+          "wall_s": 33.00644839997403,
+          "worst_units": 58.44887354556256,
+          "omnitool_worst_units": 58.44887354546586,
+          "ratio_wall_over_gpu_kernel": 298.048959163815,
+          "ratio_wall_over_gpu_total": 293.2410343051857
+        },
+        "scipy_radau": {
+          "rtol": 1e-07,
+          "atol": 1e-09,
+          "wall_s": 46.80487900006119,
+          "worst_units": 33.12292042859357,
+          "omnitool_worst_units": 58.44887354546586,
+          "ratio_wall_over_gpu_kernel": 422.6490927078212,
+          "ratio_wall_over_gpu_total": 415.8312025027754
+        },
+        "scipy_radau_matched_per_member": {
+          "note": "information only; no ratio is formed with it",
+          "rtol": 3e-09,
+          "atol": 3.0000000000000006e-11,
+          "wall_s": 211.92112359998282,
+          "units_by_shift": {
+            "0": 0.005844169422764431,
+            "0.1": 0.03249461524626349,
+            "0.4": 0.5710838851669306,
+            "1": 2.218041112895331,
+            "2": 0.7481875618404028
+          },
+          "omnitool_units_by_shift": {
+            "0": 0.09844632299239117,
+            "0.1": 10.497821245452428,
+            "0.4": 58.44887354546586,
+            "1": 7.08389212090965,
+            "2": 0.9512470719154142
+          }
+        }
+      }
+    },
+    {
+      "n_members": 16384,
+      "method": "rodas5p",
+      "save_mode": "clip",
+      "sort_key_used": false,
+      "sort_key": null,
+      "status": "run",
+      "inputs_sha256": "d3cf6a23581a1ff415a5b906411ddda0683781165bd8bbda5cced1c7c76d3004",
+      "device_memory": {
+        "estimated_bytes": 912753304,
+        "estimate": "the driver's thread-local reservation, a chunk as large as the batch for the timed solves and a gate sample with the state saved",
+        "already_held_bytes": 886434816,
+        "free_mib_before": 16724,
+        "used_mib_before": 7415,
+        "would_stay_free_bytes": 17510066536
+      },
+      "launch_budget": {
+        "calibration_members": 1024,
+        "calibration_attempts": 16,
+        "calibration_launch_s": 0.005094300024211407,
+        "max_launch_steps": 512,
+        "predicted_launch_s": 0.16301760077476501
+      },
+      "max_launch_steps": 512,
+      "chunk_search": [
+        {
+          "chunk_size": 1024,
+          "n_chunks": 16,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 1024,
+          "launches": 1,
+          "longest_launch_s": 0.12157339998520911
+        },
+        {
+          "chunk_size": 2048,
+          "n_chunks": 8,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 2048,
+          "launches": 1,
+          "longest_launch_s": 0.1220657000085339
+        },
+        {
+          "chunk_size": 4096,
+          "n_chunks": 4,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 4096,
+          "launches": 1,
+          "longest_launch_s": 0.12198019993957132
+        },
+        {
+          "chunk_size": 8192,
+          "n_chunks": 2,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 8192,
+          "launches": 1,
+          "longest_launch_s": 0.12439899996388704
+        },
+        {
+          "chunk_size": 16384,
+          "n_chunks": 1,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 16384,
+          "launches": 1,
+          "longest_launch_s": 0.13892679999116808
+        }
+      ],
+      "chunk_size": 16384,
+      "n_chunks": 1,
+      "n_launches": 1,
+      "longest_launch_s": 0.14531890000216663,
+      "total_launch_s": 0.13955409999471158,
+      "lane_utilisation": 0.4470504911819307,
+      "n_lu_total": 2959088,
+      "n_solve_total": 23672704,
+      "gate": {
+        "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+        "n_checked": 4096,
+        "max_error": 6.835431082447902e-08,
+        "worst_units": 57.568318395356734,
+        "worst_fraction_of_bound": 0.28784159197678366,
+        "worst_member": 2,
+        "worst_shift": 0.4,
+        "worst_member_error": 6.835431082447902e-08,
+        "worst_member_bound": 2.3747197323030453e-07,
+        "units_by_shift": {
+          "0": 0.05692774609056683,
+          "0.1": 10.283118491169876,
+          "0.4": 57.568318395356734,
+          "1": 7.308809124872843,
+          "2": 0.9559136004278624
+        },
+        "max_error_by_shift": {
+          "0": 9.877857143347768e-10,
+          "0.1": 1.7904429495756678e-08,
+          "0.4": 6.835431082447902e-08,
+          "1": 7.85690422068794e-09,
+          "2": 9.917592879942819e-10
+        },
+        "n_members": 16384,
+        "sample": "seeded",
+        "attempts_by_shift": {
+          "0": 113,
+          "0.1": 404,
+          "0.4": 271,
+          "1": 72,
+          "2": 43
+        }
+      },
+      "gpu": {
+        "repeats": 5,
+        "warmup": "the last chunk-size probe, which held the whole batch",
+        "runs": [
+          {
+            "total_s": 0.15222349995747209,
+            "kernel_s": 0.14531890000216663,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.006904299953021109,
+            "not_kernel_s": 0.006904599955305457,
+            "longest_launch_s": 0.14531890000216663,
+            "celsius_before": 58,
+            "celsius_after": 58,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.14686999993864447,
+            "kernel_s": 0.13955409999471158,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.007315599941648543,
+            "not_kernel_s": 0.007315899943932891,
+            "longest_launch_s": 0.13955409999471158,
+            "celsius_before": 58,
+            "celsius_after": 58,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.14537949999794364,
+            "kernel_s": 0.13849540008231997,
+            "between_launches_s": 4.00003045797348e-07,
+            "outside_chunks_s": 0.0068836999125778675,
+            "not_kernel_s": 0.006884099915623665,
+            "longest_launch_s": 0.13849540008231997,
+            "celsius_before": 62,
+            "celsius_after": 62,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.14492900006007403,
+            "kernel_s": 0.13814090006053448,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.006787799997255206,
+            "not_kernel_s": 0.006788099999539554,
+            "longest_launch_s": 0.13814090006053448,
+            "celsius_before": 62,
+            "celsius_after": 62,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.15012520004529506,
+            "kernel_s": 0.1432816000888124,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.006843299954198301,
+            "not_kernel_s": 0.006843599956482649,
+            "longest_launch_s": 0.1432816000888124,
+            "celsius_before": 64,
+            "celsius_after": 64,
+            "waited_s": 0.0
+          }
+        ],
+        "summary": {
+          "total_s": {
+            "median": 0.14686999993864447,
+            "min": 0.14492900006007403,
+            "max": 0.15222349995747209
+          },
+          "kernel_s": {
+            "median": 0.13955409999471158,
+            "min": 0.13814090006053448,
+            "max": 0.14531890000216663
+          },
+          "between_launches_s": {
+            "median": 3.00002284348011e-07,
+            "min": 3.00002284348011e-07,
+            "max": 4.00003045797348e-07
+          },
+          "outside_chunks_s": {
+            "median": 0.0068836999125778675,
+            "min": 0.006787799997255206,
+            "max": 0.007315599941648543
+          },
+          "not_kernel_s": {
+            "median": 0.006884099915623665,
+            "min": 0.006788099999539554,
+            "max": 0.007315899943932891
+          },
+          "longest_launch_s": {
+            "median": 0.13955409999471158,
+            "min": 0.13814090006053448,
+            "max": 0.14531890000216663
+          }
+        },
+        "outputs_sha256": "420704d3732f64518e0768c66fd905112cbe2fb4ef166d8d4d05ee8baa13f990",
+        "lane_utilisation": 0.4470504911819307,
+        "n_chunks": 1,
+        "n_launches": 1,
+        "chunk_launches": {
+          "min": 1,
+          "max": 1
+        },
+        "n_lu_total": 2959088,
+        "n_solve_total": 23672704,
+        "n_fev_total": 23705472,
+        "n_accepted_total": 2896825,
+        "n_rejected_total": 62263,
+        "attempts_by_shift": {
+          "0": 113,
+          "0.1": 404,
+          "0.4": 271,
+          "1": 72,
+          "2": 43
+        },
+        "cool_down": {
+          "predicted_solve_s": 0.13892679999116808,
+          "cool_to_c": 65
+        }
+      },
+      "device_work": {
+        "what": "every device solve of this configuration: the calibration launch, the chunk-size probes, the gate, the warm-up and the timed solves",
+        "solves": 12,
+        "launches": 12,
+        "longest_launch_s": 0.14531890000216663,
+        "hottest_c": 64
+      },
+      "gpu_temperature_c": 64,
+      "cpu_baselines": null
+    },
+    {
+      "n_members": 16384,
+      "method": "rodas5p",
+      "save_mode": "clip",
+      "sort_key_used": true,
+      "sort_key": "shift",
+      "status": "run",
+      "inputs_sha256": "4708c8c90afa97cd8e0407cbb4d6c1c06c292bf58b3f9b1f3a8b704cd13361b8",
+      "device_memory": {
+        "estimated_bytes": 912753304,
+        "estimate": "the driver's thread-local reservation, a chunk as large as the batch for the timed solves and a gate sample with the state saved",
+        "already_held_bytes": 886434816,
+        "free_mib_before": 16724,
+        "used_mib_before": 7415,
+        "would_stay_free_bytes": 17510066536
+      },
+      "launch_budget": {
+        "calibration_members": 1024,
+        "calibration_attempts": 16,
+        "calibration_launch_s": 0.004940800019539893,
+        "max_launch_steps": 512,
+        "predicted_launch_s": 0.15810560062527657
+      },
+      "max_launch_steps": 512,
+      "chunk_search": [
+        {
+          "chunk_size": 1024,
+          "n_chunks": 16,
+          "probed_chunks": [
+            4
+          ],
+          "probed_members": 1024,
+          "launches": 1,
+          "longest_launch_s": 0.11803220002911985
+        },
+        {
+          "chunk_size": 2048,
+          "n_chunks": 8,
+          "probed_chunks": [
+            2
+          ],
+          "probed_members": 2048,
+          "launches": 1,
+          "longest_launch_s": 0.1179115999257192
+        },
+        {
+          "chunk_size": 4096,
+          "n_chunks": 4,
+          "probed_chunks": [
+            1
+          ],
+          "probed_members": 4096,
+          "launches": 1,
+          "longest_launch_s": 0.11748470005113631
+        },
+        {
+          "chunk_size": 8192,
+          "n_chunks": 2,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 8192,
+          "launches": 1,
+          "longest_launch_s": 0.11818949994631112
+        },
+        {
+          "chunk_size": 16384,
+          "n_chunks": 1,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 16384,
+          "launches": 1,
+          "longest_launch_s": 0.1183990000281483
+        }
+      ],
+      "chunk_size": 16384,
+      "n_chunks": 1,
+      "n_launches": 1,
+      "longest_launch_s": 0.11929950001649559,
+      "total_launch_s": 0.11887419992126524,
+      "lane_utilisation": 0.996664187710846,
+      "n_lu_total": 2959088,
+      "n_solve_total": 23672704,
+      "gate": {
+        "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+        "n_checked": 4096,
+        "max_error": 6.835431082447902e-08,
+        "worst_units": 57.568318395356734,
+        "worst_fraction_of_bound": 0.28784159197678366,
+        "worst_member": 62,
+        "worst_shift": 0.4,
+        "worst_member_error": 6.835431082447902e-08,
+        "worst_member_bound": 2.3747197323030453e-07,
+        "units_by_shift": {
+          "0": 0.05692774609056683,
+          "0.1": 10.283118491169876,
+          "0.4": 57.568318395356734,
+          "1": 7.308809124872843,
+          "2": 0.9559136004278624
+        },
+        "max_error_by_shift": {
+          "0": 9.877857143347768e-10,
+          "0.1": 1.7904429495756678e-08,
+          "0.4": 6.835431082447902e-08,
+          "1": 7.85690422068794e-09,
+          "2": 9.917592879942819e-10
+        },
+        "n_members": 16384,
+        "sample": "seeded",
+        "attempts_by_shift": {
+          "0": 113,
+          "0.1": 404,
+          "0.4": 271,
+          "1": 72,
+          "2": 43
+        }
+      },
+      "gpu": {
+        "repeats": 5,
+        "warmup": "the last chunk-size probe, which held the whole batch",
+        "runs": [
+          {
+            "total_s": 0.1260751000372693,
+            "kernel_s": 0.11846190004143864,
+            "between_launches_s": 5.00003807246685e-07,
+            "outside_chunks_s": 0.007612699992023408,
+            "not_kernel_s": 0.007613199995830655,
+            "longest_launch_s": 0.11846190004143864,
+            "celsius_before": 62,
+            "celsius_after": 62,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.12476480007171631,
+            "kernel_s": 0.11747759999707341,
+            "between_launches_s": 5.00003807246685e-07,
+            "outside_chunks_s": 0.00728670007083565,
+            "not_kernel_s": 0.007287200074642897,
+            "longest_launch_s": 0.11747759999707341,
+            "celsius_before": 62,
+            "celsius_after": 62,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.1261503000278026,
+            "kernel_s": 0.11895239993464202,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.007197600090876222,
+            "not_kernel_s": 0.00719790009316057,
+            "longest_launch_s": 0.11895239993464202,
+            "celsius_before": 62,
+            "celsius_after": 61,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.1263891999842599,
+            "kernel_s": 0.11887419992126524,
+            "between_launches_s": 4.00003045797348e-07,
+            "outside_chunks_s": 0.007514600059948862,
+            "not_kernel_s": 0.007515000062994659,
+            "longest_launch_s": 0.11887419992126524,
+            "celsius_before": 61,
+            "celsius_after": 61,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.12698309996630996,
+            "kernel_s": 0.11929950001649559,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.007683299947530031,
+            "not_kernel_s": 0.007683599949814379,
+            "longest_launch_s": 0.11929950001649559,
+            "celsius_before": 61,
+            "celsius_after": 61,
+            "waited_s": 0.0
+          }
+        ],
+        "summary": {
+          "total_s": {
+            "median": 0.1261503000278026,
+            "min": 0.12476480007171631,
+            "max": 0.12698309996630996
+          },
+          "kernel_s": {
+            "median": 0.11887419992126524,
+            "min": 0.11747759999707341,
+            "max": 0.11929950001649559
+          },
+          "between_launches_s": {
+            "median": 4.00003045797348e-07,
+            "min": 3.00002284348011e-07,
+            "max": 5.00003807246685e-07
+          },
+          "outside_chunks_s": {
+            "median": 0.007514600059948862,
+            "min": 0.007197600090876222,
+            "max": 0.007683299947530031
+          },
+          "not_kernel_s": {
+            "median": 0.007515000062994659,
+            "min": 0.00719790009316057,
+            "max": 0.007683599949814379
+          },
+          "longest_launch_s": {
+            "median": 0.11887419992126524,
+            "min": 0.11747759999707341,
+            "max": 0.11929950001649559
+          }
+        },
+        "outputs_sha256": "420704d3732f64518e0768c66fd905112cbe2fb4ef166d8d4d05ee8baa13f990",
+        "lane_utilisation": 0.996664187710846,
+        "n_chunks": 1,
+        "n_launches": 1,
+        "chunk_launches": {
+          "min": 1,
+          "max": 1
+        },
+        "n_lu_total": 2959088,
+        "n_solve_total": 23672704,
+        "n_fev_total": 23705472,
+        "n_accepted_total": 2896825,
+        "n_rejected_total": 62263,
+        "attempts_by_shift": {
+          "0": 113,
+          "0.1": 404,
+          "0.4": 271,
+          "1": 72,
+          "2": 43
+        },
+        "cool_down": {
+          "predicted_solve_s": 0.1183990000281483,
+          "cool_to_c": 65
+        }
+      },
+      "device_work": {
+        "what": "every device solve of this configuration: the calibration launch, the chunk-size probes, the gate, the warm-up and the timed solves",
+        "solves": 12,
+        "launches": 12,
+        "longest_launch_s": 0.11929950001649559,
+        "hottest_c": 62
+      },
+      "gpu_temperature_c": 60,
+      "cpu_baselines": null
+    },
+    {
+      "n_members": 16384,
+      "method": "rodas5p",
+      "save_mode": "dense",
+      "sort_key_used": false,
+      "sort_key": null,
+      "status": "run",
+      "inputs_sha256": "74f01c71f4bea5fc1cc9d6663faa4da4019476f63c91cb66d5e014a86443156e",
+      "device_memory": {
+        "estimated_bytes": 912753304,
+        "estimate": "the driver's thread-local reservation, a chunk as large as the batch for the timed solves and a gate sample with the state saved",
+        "already_held_bytes": 886434816,
+        "free_mib_before": 16724,
+        "used_mib_before": 7415,
+        "would_stay_free_bytes": 17510066536
+      },
+      "launch_budget": {
+        "calibration_members": 1024,
+        "calibration_attempts": 16,
+        "calibration_launch_s": 0.006116700009442866,
+        "max_launch_steps": 512,
+        "predicted_launch_s": 0.1957344003021717
+      },
+      "max_launch_steps": 512,
+      "chunk_search": [
+        {
+          "chunk_size": 1024,
+          "n_chunks": 16,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 1024,
+          "launches": 1,
+          "longest_launch_s": 0.11719190003350377
+        },
+        {
+          "chunk_size": 2048,
+          "n_chunks": 8,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 2048,
+          "launches": 1,
+          "longest_launch_s": 0.11941259994637221
+        },
+        {
+          "chunk_size": 4096,
+          "n_chunks": 4,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 4096,
+          "launches": 1,
+          "longest_launch_s": 0.11619500000961125
+        },
+        {
+          "chunk_size": 8192,
+          "n_chunks": 2,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 8192,
+          "launches": 1,
+          "longest_launch_s": 0.11697900004219264
+        },
+        {
+          "chunk_size": 16384,
+          "n_chunks": 1,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 16384,
+          "launches": 1,
+          "longest_launch_s": 0.1330092999851331
+        }
+      ],
+      "chunk_size": 16384,
+      "n_chunks": 1,
+      "n_launches": 1,
+      "longest_launch_s": 0.33470570005010813,
+      "total_launch_s": 0.13258760003373027,
+      "lane_utilisation": 0.39635831024010143,
+      "n_lu_total": 2480683,
+      "n_solve_total": 19845464,
+      "gate": {
+        "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+        "n_checked": 4096,
+        "max_error": 6.939984666965162e-08,
+        "worst_units": 58.44887354546586,
+        "worst_fraction_of_bound": 0.2922443677273293,
+        "worst_member": 17,
+        "worst_shift": 0.4,
+        "worst_member_error": 6.939984666965162e-08,
+        "worst_member_bound": 2.3747197323030453e-07,
+        "units_by_shift": {
+          "0": 0.09844632299239117,
+          "0.1": 10.497821245452428,
+          "0.4": 58.44887354546586,
+          "1": 7.08389212090965,
+          "2": 0.9512470719154142
+        },
+        "max_error_by_shift": {
+          "0": 1.708198166250341e-09,
+          "0.1": 1.827825873149851e-08,
+          "0.4": 6.939984666965162e-08,
+          "1": 7.615120459811077e-09,
+          "2": 9.869177698980447e-10
+        },
+        "n_members": 16384,
+        "sample": "seeded",
+        "attempts_by_shift": {
+          "0": 93,
+          "0.1": 382,
+          "0.4": 240,
+          "1": 36,
+          "2": 6
+        }
+      },
+      "gpu": {
+        "repeats": 5,
+        "warmup": "the last chunk-size probe, which held the whole batch",
+        "runs": [
+          {
+            "total_s": 0.14019049995113164,
+            "kernel_s": 0.1334254000103101,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.00676479993853718,
+            "not_kernel_s": 0.0067650999408215284,
+            "longest_launch_s": 0.1334254000103101,
+            "celsius_before": 62,
+            "celsius_after": 62,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.13940999994520098,
+            "kernel_s": 0.13241760001983494,
+            "between_launches_s": 2.00001522898674e-07,
+            "outside_chunks_s": 0.006992199923843145,
+            "not_kernel_s": 0.006992399925366044,
+            "longest_launch_s": 0.13241760001983494,
+            "celsius_before": 62,
+            "celsius_after": 68,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.34213020000606775,
+            "kernel_s": 0.33470570005010813,
+            "between_launches_s": 5.00003807246685e-07,
+            "outside_chunks_s": 0.007423999952152371,
+            "not_kernel_s": 0.007424499955959618,
+            "longest_launch_s": 0.33470570005010813,
+            "celsius_before": 51,
+            "celsius_after": 56,
+            "waited_s": 5.0
+          },
+          {
+            "total_s": 0.1392053000163287,
+            "kernel_s": 0.13173929997719824,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.007465700036846101,
+            "not_kernel_s": 0.007466000039130449,
+            "longest_launch_s": 0.13173929997719824,
+            "celsius_before": 56,
+            "celsius_after": 56,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.13968620006926358,
+            "kernel_s": 0.13258760003373027,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.007098300033248961,
+            "not_kernel_s": 0.007098600035533309,
+            "longest_launch_s": 0.13258760003373027,
+            "celsius_before": 56,
+            "celsius_after": 56,
+            "waited_s": 0.0
+          }
+        ],
+        "summary": {
+          "total_s": {
+            "median": 0.13968620006926358,
+            "min": 0.1392053000163287,
+            "max": 0.34213020000606775
+          },
+          "kernel_s": {
+            "median": 0.13258760003373027,
+            "min": 0.13173929997719824,
+            "max": 0.33470570005010813
+          },
+          "between_launches_s": {
+            "median": 3.00002284348011e-07,
+            "min": 2.00001522898674e-07,
+            "max": 5.00003807246685e-07
+          },
+          "outside_chunks_s": {
+            "median": 0.007098300033248961,
+            "min": 0.00676479993853718,
+            "max": 0.007465700036846101
+          },
+          "not_kernel_s": {
+            "median": 0.007098600035533309,
+            "min": 0.0067650999408215284,
+            "max": 0.007466000039130449
+          },
+          "longest_launch_s": {
+            "median": 0.13258760003373027,
+            "min": 0.13173929997719824,
+            "max": 0.33470570005010813
+          }
+        },
+        "outputs_sha256": "fcbf0f191bbb883b12932c185511bd9752a8f4dd9a414f264a1aacdd2992ac67",
+        "lane_utilisation": 0.39635831024010143,
+        "n_chunks": 1,
+        "n_launches": 1,
+        "chunk_launches": {
+          "min": 1,
+          "max": 1
+        },
+        "n_lu_total": 2480683,
+        "n_solve_total": 19845464,
+        "n_fev_total": 19878232,
+        "n_accepted_total": 2434805,
+        "n_rejected_total": 45878,
+        "attempts_by_shift": {
+          "0": 93,
+          "0.1": 382,
+          "0.4": 240,
+          "1": 36,
+          "2": 6
+        },
+        "cool_down": {
+          "predicted_solve_s": 0.1330092999851331,
+          "cool_to_c": 65
+        }
+      },
+      "device_work": {
+        "what": "every device solve of this configuration: the calibration launch, the chunk-size probes, the gate, the warm-up and the timed solves",
+        "solves": 12,
+        "launches": 12,
+        "longest_launch_s": 0.33470570005010813,
+        "hottest_c": 68
+      },
+      "gpu_temperature_c": 60,
+      "cpu_baselines": null
+    },
+    {
+      "n_members": 16384,
+      "method": "rodas5p",
+      "save_mode": "dense",
+      "sort_key_used": true,
+      "sort_key": "shift",
+      "status": "run",
+      "inputs_sha256": "c1a84e328ea99d2ca3efcafd7f6bc92cff055872ef13bb0c2db1d269b88e1821",
+      "device_memory": {
+        "estimated_bytes": 912753304,
+        "estimate": "the driver's thread-local reservation, a chunk as large as the batch for the timed solves and a gate sample with the state saved",
+        "already_held_bytes": 886434816,
+        "free_mib_before": 16724,
+        "used_mib_before": 7415,
+        "would_stay_free_bytes": 17510066536
+      },
+      "launch_budget": {
+        "calibration_members": 1024,
+        "calibration_attempts": 16,
+        "calibration_launch_s": 0.0050759000005200505,
+        "max_launch_steps": 512,
+        "predicted_launch_s": 0.16242880001664162
+      },
+      "max_launch_steps": 512,
+      "chunk_search": [
+        {
+          "chunk_size": 1024,
+          "n_chunks": 16,
+          "probed_chunks": [
+            4
+          ],
+          "probed_members": 1024,
+          "launches": 1,
+          "longest_launch_s": 0.11291599995456636
+        },
+        {
+          "chunk_size": 2048,
+          "n_chunks": 8,
+          "probed_chunks": [
+            2
+          ],
+          "probed_members": 2048,
+          "launches": 1,
+          "longest_launch_s": 0.11205099988728762
+        },
+        {
+          "chunk_size": 4096,
+          "n_chunks": 4,
+          "probed_chunks": [
+            1
+          ],
+          "probed_members": 4096,
+          "launches": 1,
+          "longest_launch_s": 0.11239989998284727
+        },
+        {
+          "chunk_size": 8192,
+          "n_chunks": 2,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 8192,
+          "launches": 1,
+          "longest_launch_s": 0.1122363000176847
+        },
+        {
+          "chunk_size": 16384,
+          "n_chunks": 1,
+          "probed_chunks": [
+            0
+          ],
+          "probed_members": 16384,
+          "launches": 1,
+          "longest_launch_s": 0.11254200001712888
+        }
+      ],
+      "chunk_size": 16384,
+      "n_chunks": 1,
+      "n_launches": 1,
+      "longest_launch_s": 0.11321800004225224,
+      "total_launch_s": 0.1130059000570327,
+      "lane_utilisation": 0.9959574457834421,
+      "n_lu_total": 2480683,
+      "n_solve_total": 19845464,
+      "gate": {
+        "rule": "max |y - y_ref| <= 200 * (rtol * ymax + atol), ymax per shift over the save grid, every member SUCCESS (T14)",
+        "n_checked": 4096,
+        "max_error": 6.939984666965162e-08,
+        "worst_units": 58.44887354546586,
+        "worst_fraction_of_bound": 0.2922443677273293,
+        "worst_member": 47,
+        "worst_shift": 0.4,
+        "worst_member_error": 6.939984666965162e-08,
+        "worst_member_bound": 2.3747197323030453e-07,
+        "units_by_shift": {
+          "0": 0.09844632299239117,
+          "0.1": 10.497821245452428,
+          "0.4": 58.44887354546586,
+          "1": 7.08389212090965,
+          "2": 0.9512470719154142
+        },
+        "max_error_by_shift": {
+          "0": 1.708198166250341e-09,
+          "0.1": 1.827825873149851e-08,
+          "0.4": 6.939984666965162e-08,
+          "1": 7.615120459811077e-09,
+          "2": 9.869177698980447e-10
+        },
+        "n_members": 16384,
+        "sample": "seeded",
+        "attempts_by_shift": {
+          "0": 93,
+          "0.1": 382,
+          "0.4": 240,
+          "1": 36,
+          "2": 6
+        }
+      },
+      "gpu": {
+        "repeats": 5,
+        "warmup": "the last chunk-size probe, which held the whole batch",
+        "runs": [
+          {
+            "total_s": 0.12049210001714528,
+            "kernel_s": 0.1130372000625357,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.007454599952325225,
+            "not_kernel_s": 0.007454899954609573,
+            "longest_launch_s": 0.1130372000625357,
+            "celsius_before": 58,
+            "celsius_after": 58,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.1198498000157997,
+            "kernel_s": 0.11234260001219809,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.007506900001317263,
+            "not_kernel_s": 0.007507200003601611,
+            "longest_launch_s": 0.11234260001219809,
+            "celsius_before": 58,
+            "celsius_after": 58,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.12014889996498823,
+            "kernel_s": 0.1130059000570327,
+            "between_launches_s": 3.00002284348011e-07,
+            "outside_chunks_s": 0.007142699905671179,
+            "not_kernel_s": 0.007142999907955527,
+            "longest_launch_s": 0.1130059000570327,
+            "celsius_before": 58,
+            "celsius_after": 58,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.12020629993639886,
+            "kernel_s": 0.11321800004225224,
+            "between_launches_s": 2.00001522898674e-07,
+            "outside_chunks_s": 0.0069880998926237226,
+            "not_kernel_s": 0.006988299894146621,
+            "longest_launch_s": 0.11321800004225224,
+            "celsius_before": 58,
+            "celsius_after": 58,
+            "waited_s": 0.0
+          },
+          {
+            "total_s": 0.11976229993160814,
+            "kernel_s": 0.11235149996355176,
+            "between_launches_s": 2.00001522898674e-07,
+            "outside_chunks_s": 0.007410599966533482,
+            "not_kernel_s": 0.007410799968056381,
+            "longest_launch_s": 0.11235149996355176,
+            "celsius_before": 58,
+            "celsius_after": 60,
+            "waited_s": 0.0
+          }
+        ],
+        "summary": {
+          "total_s": {
+            "median": 0.12014889996498823,
+            "min": 0.11976229993160814,
+            "max": 0.12049210001714528
+          },
+          "kernel_s": {
+            "median": 0.1130059000570327,
+            "min": 0.11234260001219809,
+            "max": 0.11321800004225224
+          },
+          "between_launches_s": {
+            "median": 3.00002284348011e-07,
+            "min": 2.00001522898674e-07,
+            "max": 3.00002284348011e-07
+          },
+          "outside_chunks_s": {
+            "median": 0.007410599966533482,
+            "min": 0.0069880998926237226,
+            "max": 0.007506900001317263
+          },
+          "not_kernel_s": {
+            "median": 0.007410799968056381,
+            "min": 0.006988299894146621,
+            "max": 0.007507200003601611
+          },
+          "longest_launch_s": {
+            "median": 0.1130059000570327,
+            "min": 0.11234260001219809,
+            "max": 0.11321800004225224
+          }
+        },
+        "outputs_sha256": "fcbf0f191bbb883b12932c185511bd9752a8f4dd9a414f264a1aacdd2992ac67",
+        "lane_utilisation": 0.9959574457834421,
+        "n_chunks": 1,
+        "n_launches": 1,
+        "chunk_launches": {
+          "min": 1,
+          "max": 1
+        },
+        "n_lu_total": 2480683,
+        "n_solve_total": 19845464,
+        "n_fev_total": 19878232,
+        "n_accepted_total": 2434805,
+        "n_rejected_total": 45878,
+        "attempts_by_shift": {
+          "0": 93,
+          "0.1": 382,
+          "0.4": 240,
+          "1": 36,
+          "2": 6
+        },
+        "cool_down": {
+          "predicted_solve_s": 0.11254200001712888,
+          "cool_to_c": 65
+        }
+      },
+      "device_work": {
+        "what": "every device solve of this configuration: the calibration launch, the chunk-size probes, the gate, the warm-up and the timed solves",
+        "solves": 12,
+        "launches": 12,
+        "longest_launch_s": 0.11321800004225224,
+        "hottest_c": 60
+      },
+      "gpu_temperature_c": 60,
+      "cpu_baselines": null
+    },
+    {
+      "n_members": 262144,
+      "method": "rodas5p",
+      "save_mode": "clip",
+      "sort_key_used": false,
+      "status": "not run on this GPU",
+      "reason_kind": "thermal",
+      "reason": "Not run by ruling of the spec owner on 2026-12-14, for a thermal reason: the limit of this workstation is 80 C. In a trial on this GPU (FP64, clip, cycled, chunks of 32768 members, every solve started after the GPU had cooled) one chunk heated it by 7 to 8 C in 0.58 to 0.64 s, and a solve of half the batch, 4 chunks and 1.62 s of kernel time, from 50 C to 72 C; a whole solve, about 2.9 s, is predicted at about 90 C from 50 C. An earlier run of this configuration with its solves back to back read 87 C. The figure for this size is left to the H100 runs."
+    },
+    {
+      "n_members": 262144,
+      "method": "rodas5p",
+      "save_mode": "clip",
+      "sort_key_used": true,
+      "status": "not run on this GPU",
+      "reason_kind": "thermal",
+      "reason": "Not run by ruling of the spec owner on 2026-12-14, for a thermal reason: the limit of this workstation is 80 C. In a trial on this GPU (FP64, clip, cycled, chunks of 32768 members, every solve started after the GPU had cooled) one chunk heated it by 7 to 8 C in 0.58 to 0.64 s, and a solve of half the batch, 4 chunks and 1.62 s of kernel time, from 50 C to 72 C; a whole solve, about 2.9 s, is predicted at about 90 C from 50 C. An earlier run of this configuration with its solves back to back read 87 C. The figure for this size is left to the H100 runs."
+    },
+    {
+      "n_members": 262144,
+      "method": "rodas5p",
+      "save_mode": "dense",
+      "sort_key_used": false,
+      "status": "not run on this GPU",
+      "reason_kind": "thermal",
+      "reason": "Not run by ruling of the spec owner on 2026-12-14, for a thermal reason: the limit of this workstation is 80 C. In a trial on this GPU (FP64, clip, cycled, chunks of 32768 members, every solve started after the GPU had cooled) one chunk heated it by 7 to 8 C in 0.58 to 0.64 s, and a solve of half the batch, 4 chunks and 1.62 s of kernel time, from 50 C to 72 C; a whole solve, about 2.9 s, is predicted at about 90 C from 50 C. An earlier run of this configuration with its solves back to back read 87 C. The figure for this size is left to the H100 runs."
+    },
+    {
+      "n_members": 262144,
+      "method": "rodas5p",
+      "save_mode": "dense",
+      "sort_key_used": true,
+      "status": "not run on this GPU",
+      "reason_kind": "thermal",
+      "reason": "Not run by ruling of the spec owner on 2026-12-14, for a thermal reason: the limit of this workstation is 80 C. In a trial on this GPU (FP64, clip, cycled, chunks of 32768 members, every solve started after the GPU had cooled) one chunk heated it by 7 to 8 C in 0.58 to 0.64 s, and a solve of half the batch, 4 chunks and 1.62 s of kernel time, from 50 C to 72 C; a whole solve, about 2.9 s, is predicted at about 90 C from 50 C. An earlier run of this configuration with its solves back to back read 87 C. The figure for this size is left to the H100 runs."
+    }
+  ]
+}

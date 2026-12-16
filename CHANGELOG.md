@@ -105,6 +105,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   group sums, on `cuda` from just before the group-sum launch to just after
   the synchronisation, on `cpu` the host loop; exactly 0 without `groups`
   and for a batch without members.
+- `benchmarks/bench_rodas5p.py` (spec §10): the Rodas5P benchmark on problem
+  D, with the T14 gate before any timing, `max_launch_steps` and
+  `chunk_size` chosen by §10's procedure, the `cpu` backend and SciPy Radau
+  as CPU baselines at matched achieved accuracy, and run manifests for the
+  RTX 4090 at both precisions under
+  `benchmarks/results/2026-12-15-rodas5p-*`. They are development
+  measurements (see `benchmarks/README.md`); the 262144-member FP64
+  configurations are recorded as not run on that GPU for a thermal reason.
+  `tests/test_bench_rodas5p.py` tests the script's pure functions without a
+  device.
 
 - The optional extra `omnitool[rydiqule]` (pins `rydiqule==2.1.3`) and the
   extraction half of the RydIQule adapter, `omnitool.adapters.rydiqule`:
