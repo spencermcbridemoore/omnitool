@@ -131,6 +131,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Phase 1 spec amended after the Rodas5P benchmark (spec §10, §12, §17).
+  §10 now states the order of a run, the launch limit and its stop, the
+  temperature rule of the workstation (read around every device solve, stop
+  above 80 °C), the three reasons a configuration is recorded as not run,
+  what the timing splits, and the rules of the CPU baselines. Two points
+  the code has yet to follow: an untimed solve identical to the timed ones
+  from the next manifests on, and transfer timers in the backend before any
+  number is published.
 - Rodas5P on `cuda`, `"clip"` mode: save times that are distinct in float64
   and coincide in the run's precision are all written with the step end, as
   on `cpu` (spec §3.6, §15, a new case in T18); before, such a grid ended a

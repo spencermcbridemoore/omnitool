@@ -4,8 +4,9 @@
   amended 2026-11-30 to add member chunking (ADR 0014); corrected and
   clarified 2026-12-02 after the first implementation (§13); amended
   2026-12-09 for bounded launches (ADR 0016) and the other points of §14
-  (ruling of 2026-12-09); amended 2026-12-10 after the driver (§15) and
-  2026-12-13 after the group sums (§16)
+  (ruling of 2026-12-09); amended 2026-12-10 after the driver (§15),
+  2026-12-13 after the group sums (§16) and 2026-12-17 after the benchmark
+  (§17; rulings of 2026-12-14 and 2026-12-17)
 - Governing ADRs: 0001–0003 (scope, precision, verification), 0004–0005
   (backend), 0006 (Phase 1 scope), 0007 (Rodas5P), 0008 (LU), 0009
   (`AffineProblem`), 0010 (scheduling), 0011 (baselines), 0012 (outputs),
@@ -895,24 +896,124 @@ manifest. modax is time-boxed to half a day.
 
 **`benchmarks/bench_rodas5p.py`** solves problem D with the five shifts
 cycled over the members for `n_members in {1024, 16384, 262144}`, at both
-precisions, in both save modes, with and without `sort_key = shift`, with
-one observable and `save_state=False`. It follows Phase 0 §9: the T14 gate
-on a seeded sample before any timer starts, the stream synchronised before
-every timer stops, compile time separate, and a manifest that also records
-the method, save mode, whether a sort key was used, `lane_utilisation` and
-the totals of `n_lu` and `n_solve`. The CPU baselines are the `cpu` backend
-(capped, as in Phase 0) and SciPy Radau with the analytic Jacobian over the
-same members at matched achieved accuracy. Every launch on the workstation
-stays under 0.75 s (the margin the LU spike used; the display watchdog is
-2 s). The script sets `max_launch_steps` first: it times one launch of a
-1024-member chunk bounded to 16 attempts and takes the largest power of two
-`K` whose predicted launch, `K / 16` times that, stays under 0.25 s. It
-then chooses `chunk_size` by doubling from 1024 while twice the longest
-launch of the last chunk size is below 0.75 s. The manifest records
-`max_launch_steps`, `chunk_size`, the numbers of chunks and launches, and
-the longest and the total launch time; kernel time is the sum of
-`launch_seconds`. A configuration whose 1024-member launch of 16 attempts
-already exceeds the margin is recorded as not run on this GPU.
+precisions, one precision per run, at the first T14 pair of problem D
+(`(1e-7, 1e-9)` at FP64, `(1e-4, 1e-6)` at FP32), in both save modes, with
+and without `sort_key = shift`, with one observable (the first row of T22's
+`W`) and `save_state=False`. A *configuration* is one size, save mode and
+order. Where this section does not say otherwise the script follows Phase 0
+§9: the stream synchronised before every timer stops, compile time
+separate, and a manifest. The manifest also records the method, save mode,
+whether a sort key was used, `lane_utilisation`, the totals of `n_lu` and
+`n_solve`, the limits and waits the run was made under, every temperature
+reading and the command line.
+
+*Order of a run.* (1) The first launch of the process is one launch of the
+first 1024 members bounded to 16 attempts. It is a safety check and not a
+benchmark figure: above 0.75 s every configuration is recorded as not run
+and nothing further is launched. (2) The first gate: the first 1024 members
+are solved in each save mode with the state saved, every launch bounded to
+16 attempts, and must pass T14 (every member `SUCCESS` and
+`max|y − y_ref| <= 200 * unit`). (3) For each configuration in turn: the
+calibration launch, the chunk-size probes, a gate on a seeded sample of its
+members (all of them up to 4096) solved with the configuration's own
+`sort_key`, `chunk_size` and `max_launch_steps`, one untimed solve
+identical to the timed ones and made directly before them, and at most five
+timed solves, each of which must end with every member `SUCCESS`. No solve
+whose time enters a benchmark figure is made before the gates that cover it
+have passed; the launch of (1), the calibration launches and the probes are
+timed for the procedure only. If a gate fails, no manifest is written.
+
+*Launch limit on the workstation.* Every launch on the workstation stays
+under 0.75 s (the margin the LU spike used; the display watchdog is 2 s).
+0.75 s is the limit of the doubling rule (ruling of 2026-12-14: "Use the
+spec's 0.75 s"), and a launch above it stops the run, as described below.
+The script sets `max_launch_steps` first. The *calibration launch* of a
+configuration is one launch of the first 1024 members of its launch order,
+stopped after 16 attempts (`max_launch_steps = max_steps = 16`); its
+outputs are discarded, and a member that needs fewer attempts finishes
+early. `max_launch_steps` is the largest power of two `K` whose predicted
+launch, `K / 16` times the calibration launch, stays under 0.25 s. The
+script then chooses `chunk_size` by doubling from 1024 while twice the
+longest launch of the last chunk size is below 0.75 s and that size does
+not yet hold the whole batch. *The longest launch of a chunk size* is
+measured on one chunk solved on its own: the chunk of the launch order
+whose first launch is deepest and, when that is another, the one whose
+first launch has the most warp-padded attempts. The first launch of every
+new size is therefore a single chunk.
+
+The factor of two is a prediction, not a guarantee. Measured on the
+workstation's RTX 4090 at FP64: a launch grew 2.5 times from 16384 to 32768
+members made back to back (136 ms to 345 ms), and the first launch after
+the GPU has idled through a wait takes 0.15 to 0.32 s longer than the same
+launch made back to back (0.642 s against 0.326 s at 32768 members). A
+launch above 0.75 s other than a calibration launch therefore stops the
+run: nothing further is launched and no manifest is written. The stop is
+read when a `solve_batch` call returns, so the launches left in that call
+still run; that is why the first launch of the process and of every chunk
+size are single launches.
+
+*Temperature on the workstation.* The GPU's temperature is read before and
+after every device solve, never only between groups of them. A reading
+above 80 °C stops all GPU work: nothing further is launched, no manifest is
+written, and nothing resumes until the spec owner has been told. (Rule of
+2026-12-04: "Check the temperature before and after a long run and stop if
+it passes 80 °C." Ruling of 2026-12-14, "Cool before each solve": "Read the
+temperature before and after every solve, wait for 55 °C before each large
+one, and stop on any reading above 80 °C." And 2026-12-16: "The temperature
+is read around every device solve, and anything above 80 C stops all GPU
+work until I have been told.") Before a solve the script waits for the GPU
+to cool; the thresholds are run parameters, recorded in the manifest with
+every reading and every wait. Waits are outside every timer. A timed solve
+that follows a wait starts from an idle GPU, and its first launch is
+slower, as measured above.
+
+The launch limit does not bound the load. Measured on the RTX 4090 on
+2026-12-14: six 262144-member FP64 solves back to back kept every launch
+under 0.35 s and read 87 °C, the temperature then being read only between
+configurations. In a trial (FP64, clip, cycled, chunks of 32768 members)
+one chunk heated the GPU by 7 to 8 °C in about 0.6 s, and half a solve,
+1.62 s of kernel time, from 50 to 72 °C: about 14 °C per second at full
+load, the fans standing still at idle. A whole solve, about 2.9 s, is
+predicted at about 90 °C.
+
+*Configurations that are not run.* A configuration is recorded in the
+manifest as not run on this GPU, with the kind and the reason, and nothing
+of it is launched, in three cases. `launch time`: its calibration launch,
+or the first launch of the process, exceeds 0.75 s; the run then launches
+nothing further. `device memory`: its size would leave less than 4 GiB of
+device memory free. `thermal`: the spec owner has ruled that the size is
+not run on that GPU. On the workstation's RTX 4090 the four 262144-member
+FP64 configurations are not run for a thermal reason (ruling of 2026-12-14,
+"Yes, record them", on the trial above); that figure is left to the H100
+runs.
+
+*Timing.* The manifest records `max_launch_steps`, `chunk_size`, the
+numbers of chunks and launches, and the longest and the total launch time;
+kernel time is the sum of `launch_seconds`. The timed call is
+`omnitool.solve_batch` itself, so the transfers to and from the device are
+not timed apart: the manifest gives kernel time, the time between the
+launches of a chunk, and everything else as one figure. The manifests of
+2026-12-15 are development measurements and stand without Phase 0 §9's
+H2D and D2H split. Before any number is published, the backend's launch
+loop times the two transfers and the manifest carries the split; the result
+fields for it are added to §2 and §4.3 when it is built.
+
+*CPU baselines.* The `cpu` backend at the same precision and tolerances
+and, at FP64, SciPy Radau with the analytic Jacobian. They run only for
+sizes up to 1024 members, over the whole batch, which is what "capped, as
+in Phase 0" means here; a larger size has no baseline and no ratio, and
+nothing is extrapolated to it. Both are single-threaded. On a CPU with
+performance and efficiency cores the process is pinned to performance
+cores, and the manifest records the affinity and a fixed solve timed before
+and after the baselines (on the workstation's i9-13900K the efficiency
+cores are 2.6 times slower). *Matched achieved accuracy* is taken on the
+worst shift: Radau's tolerance is the loosest of a sweep, with omnitool's
+ratio of `atol` to `rtol`, whose largest error over the five shifts, in
+units of omnitool's `rtol * ymax + atol`, is no larger than omnitool's on
+`cuda` in that save mode. Radau's values on the save grid are SciPy's dense
+output. The tolerance that matches shift by shift is recorded with its
+time, as information, without a ratio. At FP32 the `cpu` backend is the
+only baseline: a float64 Radau run is not at matched precision.
 
 **`benchmarks/bench_rydiqule_doppler.py`** runs the 561-class problem and
 its replication over a scan axis through the adapter, and reports omnitool
@@ -951,8 +1052,10 @@ and the modax attempt is recorded either way; `bench_rodas5p.py` and
 `bench_rydiqule_doppler.py` have each produced manifests at both precisions
 on the 4090; the Radau gate of ADR 0006 has been evaluated on the RydIQule
 run and its outcome recorded; the two upstream issues exist as drafts; and
-`CHANGELOG.md` lists the phase under `Unreleased`. Publishing any number
-additionally needs the Newton H100 manifests.
+`CHANGELOG.md` lists the phase under `Unreleased`. A manifest in which a
+configuration is recorded as not run on that GPU under §10 counts as that
+precision's manifest. Publishing any number additionally needs the Newton
+H100 manifests.
 
 ## 13. Corrections of 2026-12-02
 
@@ -1035,3 +1138,52 @@ the layout of the batch-wide `obs_d` under chunking; what a member that did
 not finish contributes; that the group-sum launch is not bounded, with its
 measured cost; and the limits of `cuda` on the number of groups and output
 elements (§2). T22 gains the values measured on `cuda`.
+
+## 17. Amendment of 2026-12-17
+
+After step 8 (`bench_rodas5p.py` and the RTX 4090 manifests of 2026-12-15,
+commit `d3c742f`). No threshold changed. Proposed by the main session on
+2026-12-16; the spec owner accepted its nine points on 2026-12-17. All of
+it is in §10, with one sentence in §12.
+
+**Ruled by the spec owner in step 8 (2026-12-14), now in §10 with his
+words:** 0.75 s is the limit of the doubling rule ("Use the spec's
+0.75 s"); the temperature is read around every device solve and a reading
+above 80 °C stops all GPU work ("Cool before each solve"); the four
+262144-member FP64 configurations are recorded as not run on the
+workstation's GPU for a thermal reason ("Yes, record them").
+
+**Ruled on 2026-12-17:** the waits before a solve are run parameters, not
+numbers of this document; the first launch of the process is a safety check
+and may be timed before the first gate; the gates come before every solve
+whose time enters a figure, which replaces "before any timer starts"; the
+doubling rule stays as it is, as a prediction, with the stop above 0.75 s;
+the 2026-12-15 manifests stand without the split of the transfers, which is
+required before any number is published; the untimed solve is identical to
+the timed ones and directly before them, from the next manifests on; the
+baselines' cap, cores and matching rule, and Radau at FP64 only; a manifest
+with configurations recorded as not run counts for §12; and the script's
+options `--pause`, `--skip-cpu-baselines` and `--reference-cache` need no
+text here.
+
+**New:** the temperature rule; the three reasons a configuration is not
+run; the sentence in §12.
+
+**New, which the code has yet to follow:** the command line in the manifest
+(the follow-up to step 8); the untimed solve identical to the timed ones
+(in every configuration of the 2026-12-15 manifests the last chunk-size
+probe, which held the whole batch, served as the untimed solve, with the
+gate between it and the timed solves); and the transfer timers of the
+backend's launch loop, with their result fields.
+
+**Clarified from step 8**, because the script had to choose: the order of
+the first launch, the gates and the calibration; what the calibration
+launch and the longest launch of a chunk size are; that a launch above
+0.75 s stops the run, and when that stop is read; the tolerances and the
+observable.
+
+**Measured in step 8:** the growth of a launch from 16384 to 32768 members
+and after an idle wait; the heating of the GPU under a 262144-member FP64
+solve; the speed of the efficiency cores. The runs of 2026-12-15 waited for
+65 °C before every solve and for 55 °C before a solve predicted to keep the
+device busy for more than 1 s.
