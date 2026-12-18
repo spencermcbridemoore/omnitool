@@ -5,13 +5,15 @@
   clarified 2026-12-02 after the first implementation (§13); amended
   2026-12-09 for bounded launches (ADR 0016) and the other points of §14
   (ruling of 2026-12-09); amended 2026-12-10 after the driver (§15),
-  2026-12-13 after the group sums (§16) and 2026-12-17 after the benchmark
-  (§17; rulings of 2026-12-14 and 2026-12-17)
+  2026-12-13 after the group sums (§16), 2026-12-17 after the benchmark
+  (§17; rulings of 2026-12-14 and 2026-12-17) and 2026-12-18 for the
+  baselines (§18, ADR 0017)
 - Governing ADRs: 0001–0003 (scope, precision, verification), 0004–0005
   (backend), 0006 (Phase 1 scope), 0007 (Rodas5P), 0008 (LU), 0009
   (`AffineProblem`), 0010 (scheduling), 0011 (baselines), 0012 (outputs),
   0013 (save-time policy), 0014 (member chunking), 0015 (RydIQule
-  extraction entry point), 0016 (bounded launches).
+  extraction entry point), 0016 (bounded launches), 0017 (the baselines'
+  pins, ladder and machines).
 - Owner of numerics and tableau transcription: the main session (see
   `AGENTS.md`); the coder agent implements modules from this document and
   never changes it.
@@ -889,10 +891,23 @@ spec owner, before the adapter is merged.
 
 ## 10. Baselines and benchmarks
 
-**Baselines** (ADR 0011) come first: `benchmarks/baselines/cubie/` and
-`benchmarks/baselines/modax/`, each with its own lock file, a script that
-runs the 561-class problem through the adapter's extraction, and a
-manifest. modax is time-boxed to half a day.
+**Baselines** (ADR 0011, ADR 0017) come first: `benchmarks/baselines/cubie/`
+and `benchmarks/baselines/modax/`, each with its own lock file, a script
+that runs the 561-class problem through the adapter's extraction, and a
+manifest that records the pin. The problem is step 1's four-level ladder
+with its rates, defined once in a module that the adapter tests and the
+baseline scripts import. cubie is pinned at 0.19.2
+(`cubie[cuda13]==0.19.2`). On the workstation a baseline follows the launch
+limit and the temperature rule below, like `bench_rodas5p.py`: its batches
+are sized up by doubling, each launch is predicted from the last, nothing
+is launched when the prediction exceeds 0.75 s, and what cannot be run is
+recorded as not run with its kind. The replication to at least 262144
+members at float64 is not run on the workstation's GPU; it is left to the
+H100 runs. modax is tried under WSL2 on the workstation first, from the
+competitor's repository at a pinned tag (the name `modax` on PyPI is
+another project), time-boxed to half a day; under WSL2 it is the same GPU
+and the same rules. If it does not run there in that time, the attempt and
+the reason are recorded and it is tried on Newton.
 
 **`benchmarks/bench_rodas5p.py`** solves problem D with the five shifts
 cycled over the members for `n_members in {1024, 16384, 262144}`, at both
@@ -1026,7 +1041,8 @@ none leaves the repository before the Newton H100 runs exist.
 ## 11. Order of work
 
 1. RydIQule extraction with AD1 and AD2.
-2. cubie baseline, then the modax time-box; manifests on the 4090.
+2. cubie baseline, then the modax time-box under WSL2; manifests on the
+   4090.
 3. Tableau transcription and T10 (main session).
 4. `AffineProblem`, the API (with `sort_key` and `chunk_size`),
    `check_coefficients`, the NumPy reference and
@@ -1187,3 +1203,33 @@ and after an idle wait; the heating of the GPU under a 262144-member FP64
 solve; the speed of the efficiency cores. The runs of 2026-12-15 waited for
 65 °C before every solve and for 55 °C before a solve predicted to keep the
 device busy for more than 1 s.
+
+## 18. Amendment of 2026-12-18 for the baselines
+
+Before step 2 began (ADR 0017). No threshold changed. The spec owner ruled
+on the open points of step 2 on 2026-12-17 and 2026-12-18; the wording is
+the main session's.
+
+**Ruled by the spec owner, with his words:** cubie at 0.19.2 ("Pin
+0.19.2"); the ladder ("Use step 1's rates"); the replication to at least
+262144 members at float64 recorded as not run on the workstation's GPU
+("Yes, leave it to Newton"); and modax under WSL2 on the workstation
+first. To the question whether to try it there first he answered "Newton
+only" on 2026-12-17 and changed that on 2026-12-18: "actually can we do
+WSL2 first for 4?", 4 being the modax ruling.
+
+**Follows from those rulings** (§10, §11): a baseline on the workstation
+follows §10's launch limit and temperature rule, modax under WSL2
+included; modax is installed from the competitor's repository at a pinned
+tag; if it does not run under WSL2 within the time-box it is tried on
+Newton.
+
+**New, which the code has yet to follow:** the ladder defined once in a
+module that the adapter tests and the baseline scripts import; today it is
+inside `tests/adapters/test_rydiqule_extraction.py`.
+
+**Found on 2026-12-17:** cubie 0.19.2 is the latest release on PyPI
+(2026-12-02) and installs on Windows through
+`cubie-numba-cuda-mlir==0.6.0.1`; cubie has not yet run on a GPU in this
+project; the research script's `rq_setup` module was not found, so the
+rates the research phase used are not known.

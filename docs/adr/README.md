@@ -22,3 +22,4 @@ superseded record keeps its file and gains a "Superseded by" line.
 | [0014](0014-member-chunking.md) | Member chunking; suspend/resume is decided later |
 | [0015](0015-rydiqule-extraction-entry-point.md) | The RydIQule extraction calls `generate_eom`; the `solver=` hook is the test oracle |
 | [0016](0016-bounded-launches.md) | Bounded launches for Rodas5P on `cuda` |
+| [0017](0017-baseline-pins-ladder-and-machines.md) | Baselines: the cubie pin, the ladder, and what runs where |

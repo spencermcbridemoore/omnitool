@@ -2,6 +2,7 @@
 
 - Status: accepted (ruling R6 of 2026-11-19)
 - Date: 2026-11-19
+- Amended by: ADR 0017
 
 ## Context
 

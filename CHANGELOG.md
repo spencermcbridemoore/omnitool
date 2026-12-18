@@ -131,6 +131,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Phase 1 spec amended before the baselines (ADR 0017, spec §10, §11, §18):
+  cubie is pinned at 0.19.2; the baselines use step 1's ladder and rates,
+  to be defined once in a shared module; on the workstation a baseline
+  follows the launch limit and the temperature rule, and the float64
+  replication to 262144 members is left to the H100 runs; modax is tried
+  under WSL2 on the workstation first, then on Newton.
 - Phase 1 spec amended after the Rodas5P benchmark (spec §10, §12, §17).
   §10 now states the order of a run, the launch limit and its stop, the
   temperature rule of the workstation (read around every device solve, stop
