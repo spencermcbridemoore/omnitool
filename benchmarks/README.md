@@ -158,7 +158,14 @@ manifest under `results/<date>-rodas5p-<precision>/manifest.json`.
 
 The two runs below were made with these commands and `--force` added, from
 the repository root: the results directories of an earlier run of that day
-existed and were replaced. The manifests do not record the command line. As
+existed and were replaced. A manifest now records the command line of its
+run (`command_line`: the arguments as given and every option after
+parsing). The two manifests of 2026-12-15 predate that record: the commands
+shown are from the notes kept with the logs of those runs (neither is in
+the repository), and apart from `--force` every option shown can be read
+back from the manifests: the three cooling parameters under `limits`, the
+affinity under `environment.cpu_affinity.requested`, and the thermal note
+as the `reason` of the configurations not run. As
 written, a command starts a full GPU run of several minutes and writes to
 `results/<UTC date>-rodas5p-<precision>/`; it stops at once with
 `... exists; pass --force to overwrite or --out for another directory` when
@@ -201,6 +208,22 @@ script was not yet committed when it ran and is identified by
 [`results/2026-12-15-rodas5p-fp64/manifest.json`](results/2026-12-15-rodas5p-fp64/manifest.json)
 and
 [`results/2026-12-15-rodas5p-fp32/manifest.json`](results/2026-12-15-rodas5p-fp32/manifest.json).
+
+Both manifests were made by the script as it was committed in `d3c742f`:
+its sha256 (`6cda2c2e5c38f40f…`) is their `script_sha256`. The script has
+since changed in what it records and documents, not in what it launches or
+times, so the file in the tree no longer has that hash. The two manifests
+are `schema` 1; the script now writes `schema` 2, which adds `command_line`,
+gives `gpu_temperature_c.waited_s_total` as the sum of the waits before a
+solve and the waits before a configuration, writes no number that is not
+finite, and drops `gpu_work.other_python_processes_found`. Read the two
+manifests accordingly: their `waited_s_total` counts only the waits before
+a solve, and it is complete, because neither run waited before a
+configuration (the FP64 run waited once, 5 s before a solve; the FP32 run
+never); neither holds a number that is not finite; and their
+`other_python_processes_found` is a constant, not a measurement (the script
+exits at the first check that finds another Python process on the device,
+so a run that finished found none).
 
 Tolerances are the first T14 pair of problem D at each precision:
 `(rtol, atol) = (1e-7, 1e-9)` at FP64 and `(1e-4, 1e-6)` at FP32. Kernel

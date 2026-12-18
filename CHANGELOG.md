@@ -139,6 +139,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the code has yet to follow: an untimed solve identical to the timed ones
   from the next manifests on, and transfer timers in the backend before any
   number is published.
+- `benchmarks/bench_rodas5p.py` writes manifests of `schema` 2 (spec §10):
+  a required `command_line` record (the arguments as given and every option
+  after parsing); strict JSON, so that a Radau sweep entry with a failed
+  member holds `members_failed` and null for each figure that is not finite,
+  and a manifest with any other non-finite number is refused; and
+  `gpu_temperature_c.waited_s_total` as the sum of the waits before a solve
+  and before a configuration, each recorded as well.
+  `gpu_work.other_python_processes_found`, a constant, is gone, and the
+  docstring no longer shows the bare run lines. What the script launches and
+  times is unchanged; the manifests of 2026-12-15 are `schema` 1 and stand.
+  `tests/test_bench_rodas5p.py` now also runs `main` over stand-ins for the
+  device and for `nvidia-smi`.
 - Rodas5P on `cuda`, `"clip"` mode: save times that are distinct in float64
   and coincide in the run's precision are all written with the step end, as
   on `cpu` (spec §3.6, §15, a new case in T18); before, such a grid ended a

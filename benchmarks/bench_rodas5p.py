@@ -69,10 +69,10 @@ Rules followed here (``AGENTS.md``, ADRs 0002, 0010, 0014 and 0016, spec §10):
 - Raw outputs go to ``raw/`` next to the manifest and are ignored by git;
   the manifest carries their sha256.
 
-Run (one precision per invocation)::
-
-    uv run --no-sync python benchmarks/bench_rodas5p.py --precision fp64
-    uv run --no-sync python benchmarks/bench_rodas5p.py --precision fp32
+Run one precision per invocation. The exact command lines of the runs are in
+``benchmarks/README.md``. On the workstation do not run FP64 without the
+options given there: the bare command launches the 262144-member FP64
+configurations.
 """
 
 from __future__ import annotations
@@ -163,6 +163,7 @@ RADAU_SWEEP_RTOL: tuple[float, ...] = (
 
 MANIFEST_KEYS: tuple[str, ...] = (
     "schema", "script", "script_sha256", "timestamp_utc", "omnitool_version", "git",
+    "command_line",
     "uv_lock_sha256", "environment", "problem", "method", "precision", "dtype", "rtol", "atol",
     "max_steps", "step_mode", "observables", "save_state", "nvrtc_options", "fma", "fast_math",
     "seed", "limits", "timing", "compile_s", "reference", "pilot_launch", "pre_gate",
@@ -182,6 +183,7 @@ NOT_RUN_KEYS: tuple[str, ...] = (
 """Keys of a configuration recorded as not run on this GPU."""
 NESTED_KEYS: dict[str, tuple[str, ...]] = {
     "git": ("commit", "dirty"),
+    "command_line": ("argv", "options"),
     "environment": (
         "nvidia_smi", "cupy", "cuda_runtime", "cuda_driver", "nvrtc", "gpu_arch", "cpu_model",
         "cpu_threads", "cpu_affinity",
@@ -208,6 +210,10 @@ REASON_THERMAL = "thermal"
 """Not run: named by ``--thermal-not-run``; the reason is the run's ``--thermal-note``."""
 AFTER_GPU_WORK = "after the GPU work"
 """Label of the temperature reading taken right after the last device solve."""
+SCHEMA = 2
+"""Version of the manifest's key set. 1: the manifests of 2026-12-15. 2: adds
+``command_line``; the wait totals have two parts; the Radau sweep says how many
+members failed; ``gpu_work`` no longer holds ``other_python_processes_found``."""
 
 
 # --------------------------------------------------------------------------
@@ -398,7 +404,11 @@ def matched_tolerance(sweep: list[dict[str, Any]], target_units: float) -> dict[
     member succeeded. ``None`` when no entry reaches the target.
     """
     for entry in sweep:
-        if entry["all_success"] and entry["worst_units"] <= target_units:
+        if (
+            entry["all_success"]
+            and entry["worst_units"] is not None
+            and entry["worst_units"] <= target_units
+        ):
             return entry
     return None
 
@@ -414,7 +424,8 @@ def matched_tolerance_per_member(
     for entry in sweep:
         units = entry["units_by_shift"]
         if entry["all_success"] and all(
-            units[shift] <= target for shift, target in target_units_by_shift.items()
+            units[shift] is not None and units[shift] <= target
+            for shift, target in target_units_by_shift.items()
         ):
             return entry
     return None
@@ -745,6 +756,49 @@ def missing_keys(manifest: dict[str, Any]) -> list[str]:
     return missing
 
 
+def finite_or_none(value: float) -> float | None:
+    """``value`` as a float, or ``None`` when it is not finite: JSON has no NaN or infinity."""
+    return float(value) if math.isfinite(value) else None
+
+
+def non_finite_keys(record: Any, at: str = "") -> list[str]:
+    """Where a record holds a number that is not finite; empty when it is strict JSON.
+
+    Walks dictionaries and lists; a path reads like
+    ``cpu_baselines.scipy_radau.sweep[3].worst_units``.
+    """
+    if isinstance(record, dict):
+        return [
+            where
+            for key, value in record.items()
+            for where in non_finite_keys(value, f"{at}.{key}" if at else str(key))
+        ]
+    if isinstance(record, list | tuple):
+        return [
+            where
+            for i, value in enumerate(record)
+            for where in non_finite_keys(value, f"{at}[{i}]")
+        ]
+    if isinstance(record, float | np.floating) and not math.isfinite(record):
+        return [at]
+    return []
+
+
+def command_line_record(argv: list[str], args: argparse.Namespace) -> dict[str, Any]:
+    """The arguments a run was given and the value of every option after parsing."""
+    return {
+        "what": (
+            "argv: the arguments the run was given, as given; options: every option after "
+            "parsing, defaults included. Paths are as typed, not resolved"
+        ),
+        "argv": list(argv),
+        "options": {
+            name: list(value) if isinstance(value, tuple) else value
+            for name, value in sorted(vars(args).items())
+        },
+    }
+
+
 def limits_record(
     solve_cool_to: int | None = None,
     long_solve_cool_to: int | None = None,
@@ -962,6 +1016,7 @@ class TemperatureLog:
         self.solves: list[dict[str, Any]] = []
         self.highest: int | None = None
         self._before_wait: int | None = None
+        self._waited_in_cool_down = 0.0
 
     def threshold(self, predicted_busy_s: float) -> int | None:
         """What the GPU must have cooled to before a solve of that predicted kernel time."""
@@ -1015,6 +1070,7 @@ class TemperatureLog:
         stops when the GPU has not cooled down in :data:`COOL_DOWN_MAX_WAIT_S`.
         """
         first, last, waited = self._wait(when, cool_to)
+        self._waited_in_cool_down += waited
         self.samples.append({"when": when, "celsius": first})
         if waited:
             self.samples.append({"when": f"{when}, after waiting {waited:.0f} s", "celsius": last})
@@ -1048,6 +1104,7 @@ class TemperatureLog:
     def record(self) -> dict[str, Any]:
         values = [s["celsius"] for s in self.samples]
         after_gpu = [s["celsius"] for s in self.samples if s["when"] == AFTER_GPU_WORK]
+        before_solves = float(sum(e["waited_s"] for e in self.solves))
         return {
             "before": values[0],
             "after_gpu_work": after_gpu[-1] if after_gpu else None,
@@ -1056,9 +1113,13 @@ class TemperatureLog:
             "note": (
                 "before: the first reading of the run; after_gpu_work: right after the "
                 "last device solve; after: the last reading, after the CPU baselines; max: "
-                "over every reading taken, those during a wait included"
+                "over every reading taken, those during a wait included; waited_s_total: "
+                "every wait of the run for the GPU to cool, the sum of the two parts below; "
+                "the rest after each configuration (--pause) is not a wait and is not in it"
             ),
-            "waited_s_total": float(sum(e["waited_s"] for e in self.solves)),
+            "waited_s_total": before_solves + self._waited_in_cool_down,
+            "waited_s_before_solves": before_solves,
+            "waited_s_before_configurations": self._waited_in_cool_down,
             "samples": self.samples,
             "solves": self.solves,
         }
@@ -1543,6 +1604,8 @@ def radau_sweep(
 
     Errors are in the units of omnitool's run, ``rtol * ymax + atol`` with
     omnitool's ``rtol`` and ``atol``, so they compare directly with its gate.
+    An entry with a failed member says how many failed and holds ``None`` for
+    every figure that is not finite; it is never a matched tolerance.
     """
     y0_cases, params_cases = pa.batch(pa.D_CASES)
     index = np.arange(len(pa.D_CASES))
@@ -1553,14 +1616,17 @@ def radau_sweep(
             y0_cases, params_cases, t_save, radau_rtol, radau_atol
         )
         acc = accuracy(y, index, y_ref, rtol, atol)
+        failed = int((~success).sum())
+        by_shift = {k: finite_or_none(v) for k, v in acc["units_by_shift"].items()}
         sweep.append(
             {
                 "rtol": radau_rtol,
                 "atol": radau_atol,
-                "all_success": bool(success.all()),
-                "worst_units": acc["worst_units"] if success.all() else float("inf"),
-                "units_by_shift": acc["units_by_shift"],
-                "max_error": acc["max_error"],
+                "all_success": failed == 0,
+                "members_failed": failed,
+                "worst_units": finite_or_none(acc["worst_units"]),
+                "units_by_shift": by_shift,
+                "max_error": finite_or_none(acc["max_error"]),
                 "wall_s_five_members": wall,
                 **counters,
             }
@@ -1847,12 +1913,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--skip-cpu-baselines", action="store_true", help="GPU configurations only")
     p.add_argument("--seed", type=int, default=None, help="SeedSequence entropy (default: fresh)")
-    p.add_argument("--out", type=Path, default=None, help="results directory (default: by date)")
+    p.add_argument("--out", default=None, help="results directory (default: by date)")
     p.add_argument("--force", action="store_true", help="overwrite an existing results directory")
     p.add_argument("--no-raw", action="store_true", help="do not save raw outputs under raw/")
     p.add_argument(
         "--reference-cache",
-        type=Path,
         default=None,
         help="an .npz to read D's reference from, or to write it to (default: recompute)",
     )
@@ -1924,7 +1989,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> None:
-    args = parse_args(argv)
+    given = list(sys.argv[1:] if argv is None else argv)
+    args = parse_args(given)
     if any(n < CALIBRATION_MEMBERS for n in args.sizes):
         sys.exit(
             f"--sizes must be at least {CALIBRATION_MEMBERS}: the procedure calibrates on a "
@@ -1941,7 +2007,11 @@ def main(argv: list[str] | None = None) -> None:
     rng = np.random.default_rng(seed_seq)
 
     today = dt.datetime.now(dt.UTC).date().isoformat()
-    out_dir: Path = args.out or REPO / "benchmarks" / "results" / f"{today}-rodas5p-{precision}"
+    # --out and --reference-cache stay as typed in args, for the manifest's command line.
+    out_dir = REPO / "benchmarks" / "results" / f"{today}-rodas5p-{precision}"
+    if args.out is not None:
+        out_dir = Path(args.out)
+    cache = None if args.reference_cache is None else Path(args.reference_cache)
     if out_dir.exists():
         if not args.force:
             sys.exit(f"{out_dir} exists; pass --force to overwrite or --out for another directory")
@@ -1970,7 +2040,7 @@ def main(argv: list[str] | None = None) -> None:
 
     case0 = pa.D_CASES[0]
     t_save = pa.save_grid(case0)
-    y_ref, reference_info = reference_grid(t_save, args.reference_cache)
+    y_ref, reference_info = reference_grid(t_save, cache)
     how = "read from the cache" if reference_info["read_from_cache"] else "computed"
     print(f"reference: {how}, sha256 {reference_info['sha256'][:16]}")
     obs_w = observable(dtype)
@@ -2050,9 +2120,10 @@ def main(argv: list[str] | None = None) -> None:
         )
 
     manifest: dict[str, Any] = {
-        "schema": 1,
+        "schema": SCHEMA,
         "script": "benchmarks/bench_rodas5p.py",
         "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "command_line": command_line_record(given, args),
         "timestamp_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
         "omnitool_version": omnitool.__version__,
         "git": phase0.git_state(out_dir),
@@ -2202,7 +2273,10 @@ def main(argv: list[str] | None = None) -> None:
         "launches": dev.n_launches,
         "longest_launch_s": dev.longest_launch_s,
         "one_user_checks": user_checks,
-        "other_python_processes_found": 0,
+        "one_user_checks_note": (
+            "the script exits at the first check that finds another Python process on the "
+            "device, so a manifest exists only when none of the checks found one"
+        ),
     }
 
     cap = args.cpu_max_members
@@ -2235,9 +2309,14 @@ def main(argv: list[str] | None = None) -> None:
     lacking = missing_keys(manifest)
     if lacking:
         sys.exit(f"the manifest lacks {lacking}; nothing was written")
+    not_finite = non_finite_keys(manifest)
+    if not_finite:
+        sys.exit(
+            f"the manifest holds numbers that are not finite at {not_finite}; nothing was written"
+        )
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = out_dir / "manifest.json"
-    text = json.dumps(manifest, indent=2) + "\n"
+    text = json.dumps(manifest, indent=2, allow_nan=False) + "\n"
     manifest_path.write_text(text, encoding="utf-8", newline="\n")  # the repository is LF
     print(
         f"\nGPU work: {dev.n_solves} solves, {dev.n_launches} launches, longest "

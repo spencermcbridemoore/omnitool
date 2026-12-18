@@ -2,8 +2,10 @@
 
 The launch budget from a timing, the chunk doubling rule on synthetic launch
 times, the choice of the chunk a size is measured on, the device-memory
-estimate, the gate, and the keys of the manifest's records. The script is
-loaded from its file: ``benchmarks/`` is not a package.
+estimate, the gate, and the keys of the manifest's records. ``main`` itself
+runs over stand-ins for the device and for ``nvidia-smi``: these tests import
+no CuPy and start no process. The script is loaded from its file:
+``benchmarks/`` is not a package.
 """
 
 from __future__ import annotations
@@ -12,7 +14,9 @@ import dataclasses
 import importlib.util
 import itertools
 import json
+import math
 import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +26,7 @@ import pytest
 import batches_rodas5p as br
 import omnitool
 import problems_affine as pa
-from omnitool import Status
+from omnitool import Status, scheduling
 
 
 def _load_script() -> Any:
@@ -994,3 +998,528 @@ def test_arguments() -> None:
         bench.parse_args(["--precision", "fp64", "--cpu-affinity", "0"])
     assert bench.TOLERANCES == {"fp64": (1e-7, 1e-9), "fp32": (1e-4, 1e-6)}
     assert bench.BOUND_FACTOR == 200.0
+
+
+# --------------------------------------------------------------------------
+# Strict JSON, the Radau sweep with a failed member, the waits
+# --------------------------------------------------------------------------
+
+
+def _strict(text: str) -> Any:
+    """Parse strict JSON: ``NaN``, ``Infinity`` and ``-Infinity`` are refused."""
+
+    def refuse(constant: str) -> None:
+        raise AssertionError(f"{constant} is not JSON")
+
+    return json.loads(text, parse_constant=refuse)
+
+
+def test_non_finite_keys_names_every_number_strict_json_cannot_hold() -> None:
+    record = {
+        "a": 1.5,
+        "b": {"c": math.inf, "d": [0.5, math.nan, {"e": -math.inf}]},
+        "f": np.float64("nan"),
+        "g": (1.0, np.float32("inf")),
+        "h": [None, "NaN", True, 3, np.float64(2.0)],
+    }
+    assert bench.non_finite_keys(record) == ["b.c", "b.d[1]", "b.d[2].e", "f", "g[1]"]
+    assert bench.non_finite_keys({"a": 1.5, "h": record["h"]}) == []
+    assert bench.finite_or_none(1.5) == 1.5
+    assert type(bench.finite_or_none(np.float64(1.5))) is float
+    assert [bench.finite_or_none(v) for v in (math.nan, math.inf, -math.inf)] == [None] * 3
+    # What the check is for: Python writes these as tokens that are not JSON.
+    with pytest.raises(AssertionError, match="NaN is not JSON"):
+        _strict(json.dumps({"a": math.nan}))
+    with pytest.raises(ValueError, match="not JSON compliant"):
+        json.dumps({"a": math.inf}, allow_nan=False)
+
+
+def test_a_failed_member_of_the_radau_sweep_leaves_no_number_that_is_not_finite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    y_ref = _synthetic_reference()
+
+    def stand_in(
+        y0: np.ndarray, params: np.ndarray, t_save: np.ndarray, rtol: float, atol: float
+    ) -> tuple[np.ndarray, np.ndarray, dict[str, int], float]:
+        # As solve_radau leaves it: the rows of a member that failed are never written.
+        y, success = y_ref.copy(), np.ones(5, dtype=bool)
+        if rtol > 1e-5:
+            y[[1, 3]], success[[1, 3]] = np.nan, False
+        return y, success, {"nfev": 1, "njev": 1, "nlu": 1}, 0.5
+
+    monkeypatch.setattr(bench, "solve_radau", stand_in)
+    sweep = bench.radau_sweep(pa.save_grid(pa.D_CASES[0]), y_ref, 1e-7, 1e-9)
+    assert [entry["rtol"] for entry in sweep] == list(bench.RADAU_SWEEP_RTOL)
+    failed = [entry for entry in sweep if entry["rtol"] > 1e-5]
+    assert len(failed) == 4
+    for entry in failed:
+        assert entry["all_success"] is False
+        assert entry["members_failed"] == 2
+        assert entry["worst_units"] is None
+        assert entry["max_error"] is None
+        # Null for the shifts that failed, the figure for the others.
+        assert entry["units_by_shift"] == {"0": 0.0, "0.1": None, "0.4": 0.0, "1": None, "2": 0.0}
+    for entry in sweep[4:]:
+        assert (entry["all_success"], entry["members_failed"]) == (True, 0)
+        assert (entry["worst_units"], entry["max_error"]) == (0.0, 0.0)
+    assert bench.non_finite_keys(sweep) == []
+    assert _strict(json.dumps(sweep, allow_nan=False)) == sweep
+    # However loose the target, an entry with a failed member is never the matched tolerance.
+    assert bench.matched_tolerance(sweep, math.inf)["rtol"] == 1e-5
+    every_shift = dict.fromkeys(failed[0]["units_by_shift"], math.inf)
+    assert bench.matched_tolerance_per_member(sweep, every_shift)["rtol"] == 1e-5
+
+
+def test_an_entry_without_a_finite_error_is_never_the_matched_tolerance() -> None:
+    sweep = [
+        {  # a member failed
+            "rtol": 1e-5,
+            "all_success": False,
+            "worst_units": None,
+            "units_by_shift": {"0": 0.01, "0.4": None},
+        },
+        {  # every member reported success, and a value is not finite
+            "rtol": 1e-6,
+            "all_success": True,
+            "worst_units": None,
+            "units_by_shift": {"0": 0.01, "0.4": None},
+        },
+        {
+            "rtol": 1e-7,
+            "all_success": True,
+            "worst_units": 33.1,
+            "units_by_shift": {"0": 0.14, "0.4": 33.1},
+        },
+    ]
+    assert bench.matched_tolerance(sweep, 1e9)["rtol"] == 1e-7
+    assert bench.matched_tolerance_per_member(sweep, {"0": 1e9, "0.4": 1e9})["rtol"] == 1e-7
+    assert bench.matched_tolerance(sweep, 1.0) is None
+    assert bench.matched_tolerance_per_member(sweep, {"0": 1.0, "0.4": 1.0}) is None
+
+
+def test_waited_s_total_is_every_wait_of_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps = _temperatures(monkeypatch, [50, 70, 66, 64, 67, 62, 60, 58, 68, 59, 63])
+    log = bench.TemperatureLog(60)
+    log.read("before the run")
+    assert log.cool_down("before a configuration") == 64  # 70, 66, then 64: two waits
+    assert log.cool_down("before the next one") == 62  # 67, then 62: one more
+    before, waited = log.before_solve("a", 0.1)  # 60 C: at the threshold, no wait
+    log.after_solve("a", before, waited, 0.1)
+    before, waited = log.before_solve("b", 0.1)  # 68, then 59: one wait
+    log.after_solve("b", before, waited, 0.1)
+    record = log.record()
+    poll = bench.COOL_DOWN_POLL_S
+    # The two parts differ, and the waits before the configurations add up.
+    assert record["waited_s_before_configurations"] == 3 * poll
+    assert record["waited_s_before_solves"] == poll
+    assert record["waited_s_total"] == 4 * poll == sum(sleeps)
+    assert "waited_s_total" in record["note"]
+    assert "--pause" in record["note"]  # the rest after a configuration is not a wait
+    # A run without a wait records three zeros, not a missing key.
+    _temperatures(monkeypatch, [50, 51])
+    quiet = bench.TemperatureLog()
+    quiet.read("before the run")
+    quiet.cool_down("before a configuration")
+    waits = ("waited_s_total", "waited_s_before_solves", "waited_s_before_configurations")
+    assert [quiet.record()[key] for key in waits] == [0.0, 0.0, 0.0]
+
+
+# --------------------------------------------------------------------------
+# main, over stand-ins for the device and for nvidia-smi
+# --------------------------------------------------------------------------
+
+STAND_IN_ATTEMPTS = np.array([41, 55, 49, 44, 42])
+"""Step attempts of the stand-in's members, by shift: more than the calibration's 16."""
+FAST_S = 0.004
+"""A launch of the stand-in."""
+SLOW_S = 0.8
+"""A launch of the stand-in above the 0.75 s margin."""
+ENVIRONMENT: dict[str, Any] = {
+    "nvidia_smi": {"name": "stand-in"},
+    "cupy": "none",
+    "cuda_runtime": 0,
+    "cuda_driver": 0,
+    "nvrtc": "none",
+    "gpu_arch": "sm_00",
+    "cpu_model": "stand-in",
+    "cpu_threads": 1,
+}
+COMMON = ["--repeats", "1", "--no-raw", "--pause", "0"]
+"""Arguments of the runs of ``main`` below; precision, sizes and ``--out`` come with each."""
+BOTH_PRECISIONS = pytest.mark.parametrize("precision", ["fp32", "fp64"])
+
+
+class _Smi:
+    """Stands in for ``nvidia-smi``: the three queries the script makes, and no process."""
+
+    def __init__(self) -> None:
+        self.free_mib = 20000
+        self.celsius = 50
+
+    def __call__(self, *args: str) -> str:
+        query = args[0]
+        if query.startswith("--query-compute-apps"):
+            return ""  # no other process on the device
+        values = {
+            "temperature.gpu": self.celsius,
+            "memory.used": 24564 - self.free_mib,
+            "memory.free": self.free_mib,
+            "memory.total": 24564,
+        }
+        return ", ".join(str(values[f]) for f in query.removeprefix("--query-gpu=").split(","))
+
+
+class _Solver:
+    """Stands in for ``omnitool.solve_batch`` on ``cuda``: results from a table, no device.
+
+    A member's outputs depend on its shift alone: the reference of its shift
+    as the state and ``STAND_IN_ATTEMPTS`` step attempts, stopped by
+    ``max_steps``. Every launch lasts ``FAST_S``. ``slow`` numbers, among the
+    solves bounded to the calibration's 16 attempts, the one whose launch
+    lasts ``SLOW_S``: 0 is the first launch of the process, ``j`` the
+    calibration launch of the ``j``-th configuration that reaches it.
+    """
+
+    def __init__(self, y_ref: np.ndarray, smi: _Smi) -> None:
+        self.y_ref = y_ref
+        self.smi = smi
+        self.slow: int | None = None
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(
+        self, problem: Any, y0: np.ndarray, params: np.ndarray, **kw: Any
+    ) -> omnitool.BatchResult:
+        assert kw["backend"] == "cuda", "only the device is stood in for"
+        if not self.calls:  # the driver takes its reservation at the first launch
+            self.smi.free_mib -= bench.DRIVER_RESERVATION_MIB[kw["precision"]]
+        cases = pa.batch(pa.D_CASES)[1].astype(params.dtype)
+        index = np.argmax((params[:, None, :] == cases[None, :, :]).all(axis=2), axis=1)
+        n = y0.shape[0]
+        made = np.minimum(STAND_IN_ATTEMPTS[index], kw["max_steps"]).astype(np.int32)
+        finished = STAND_IN_ATTEMPTS[index] <= kw["max_steps"]
+        order = scheduling.launch_order(kw["sort_key"], n)
+        chunks = scheduling.split_chunks(order, kw["chunk_size"])
+        launches = np.array(
+            [-(-int(made[c].max()) // kw["max_launch_steps"]) for c in chunks], dtype=np.int32
+        )
+        bounded = kw["max_steps"] == bench.CALIBRATION_ATTEMPTS
+        number = sum(call["bounded"] for call in self.calls)
+        seconds = SLOW_S if bounded and number == self.slow else FAST_S
+        self.calls.append({"members": n, "bounded": bounded, "seconds": seconds})
+        y = self.y_ref.astype(y0.dtype)
+        return omnitool.BatchResult(
+            y=y[index] if kw["save_state"] else None,
+            status=np.where(finished, int(Status.SUCCESS), int(Status.MAX_STEPS)).astype(np.int32),
+            n_accepted=made,
+            n_rejected=np.zeros_like(made),
+            n_fev=made,
+            h_last=np.ones(n, dtype=y0.dtype),
+            n_lu=made,
+            n_solve=8 * made,
+            obs=(y @ kw["observables"].T)[index],
+            obs_grouped=None,
+            lane_utilisation=scheduling.lane_utilisation(made[order]),
+            chunk_seconds=launches * seconds,
+            chunk_launches=launches,
+            launch_seconds=np.full(int(launches.sum()), seconds),
+            group_sum_seconds=0.0,
+        )
+
+
+class _DeviceWithoutCupy(bench.Device):
+    """``Device`` with its own ``solve`` and counters, without a context and a compile."""
+
+    def __init__(
+        self,
+        precision: str,
+        rtol: float,
+        atol: float,
+        t_save: np.ndarray,
+        obs_w: np.ndarray,
+        temperatures: Any,
+    ) -> None:
+        self.cp = None
+        self.precision, self.rtol, self.atol = precision, rtol, atol
+        self.t_save, self.obs_w, self.temperatures = t_save, obs_w, temperatures
+        self.stream = _Stream()
+        self.n_solves, self.n_launches, self.longest_launch_s = 0, 0, 0.0
+        self.begin_span()
+        self.compile_s = 0.125
+
+    def pool_bytes(self) -> int:
+        return 0
+
+
+@pytest.fixture
+def stand_ins(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
+    """What ``main`` needs of the machine, stood in for: ``solver``, ``smi`` and ``sleeps``.
+
+    No CuPy (importing it fails), no process (starting one fails, so neither
+    ``nvidia-smi`` nor ``git`` runs), no minute of Radau for the reference and
+    no sleep.
+    """
+    y_ref = _synthetic_reference()
+    smi = _Smi()
+    solver = _Solver(y_ref, smi)
+    sleeps: list[float] = []
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError(f"main started a process: {args}")
+
+    monkeypatch.setattr(bench.subprocess, "Popen", refuse)
+    monkeypatch.setitem(sys.modules, "cupy", None)
+    monkeypatch.setattr(bench, "_smi", smi)
+    monkeypatch.setattr(bench, "Device", _DeviceWithoutCupy)
+    monkeypatch.setattr(
+        bench,
+        "omnitool",
+        types.SimpleNamespace(solve_batch=solver, __version__=omnitool.__version__),
+    )
+    monkeypatch.setattr(
+        bench,
+        "time",
+        types.SimpleNamespace(perf_counter=bench.time.perf_counter, sleep=sleeps.append),
+    )
+    reference = (y_ref, bench._reference_info(y_ref, 1.0, False))
+    monkeypatch.setattr(bench, "reference_grid", lambda t_save, cache: reference)
+    monkeypatch.setattr(bench.phase0, "environment", lambda: dict(ENVIRONMENT))
+    monkeypatch.setattr(
+        bench.phase0, "git_state", lambda exclude: {"commit": "0" * 40, "dirty": False}
+    )
+    return types.SimpleNamespace(solver=solver, smi=smi, sleeps=sleeps)
+
+
+def _written(out: Path, argv: list[str]) -> dict[str, Any]:
+    """The manifest ``main`` wrote to ``out``: strict JSON, complete, with its command line."""
+    manifest = _strict((out / "manifest.json").read_text(encoding="utf-8"))
+    assert bench.missing_keys(manifest) == []
+    assert bench.non_finite_keys(manifest) == []
+    assert manifest["schema"] == bench.SCHEMA == 2
+    assert manifest["command_line"]["argv"] == argv
+    return manifest
+
+
+def _by_size(manifest: dict[str, Any]) -> dict[int, list[dict[str, Any]]]:
+    """The configurations of a manifest by size: four of each, one per save mode and order."""
+    out: dict[int, list[dict[str, Any]]] = {}
+    for cfg in manifest["configurations"]:
+        out.setdefault(cfg["n_members"], []).append(cfg)
+    every = set(itertools.product(bench.SAVE_MODES, (False, True)))
+    for configurations in out.values():
+        assert len(configurations) == 4
+        assert {(c["save_mode"], c["sort_key_used"]) for c in configurations} == every
+    return out
+
+
+def _device_solves(manifest: dict[str, Any], solver: _Solver) -> list[str]:
+    """The label of every device solve of the run, one per call of the stand-in."""
+    labels = [entry["solve"] for entry in manifest["gpu_temperature_c"]["solves"]]
+    assert len(labels) == len(solver.calls) == manifest["gpu_work"]["solves"]
+    return labels
+
+
+@BOTH_PRECISIONS
+def test_main_records_a_size_as_not_run_for_a_thermal_reason_and_launches_nothing_of_it(
+    stand_ins: types.SimpleNamespace, tmp_path: Path, precision: str
+) -> None:
+    note = 'Ruled on 2026-12-14: 87 C was read, so it is "not run" on this GPU.'
+    out = tmp_path / "run"
+    argv = ["--precision", precision, *COMMON, "--skip-cpu-baselines", "--out", str(out)]
+    argv += ["--sizes", "1024,4096,2048", "--thermal-not-run", "4096", "--thermal-note", note]
+    bench.main(argv)
+    manifest = _written(out, argv)
+    by_size = _by_size(manifest)
+    assert list(by_size) == [1024, 4096, 2048]
+    for cfg in by_size[4096]:
+        assert cfg["status"] == bench.STATUS_NOT_RUN
+        assert cfg["reason_kind"] == "thermal"
+        assert cfg["reason"] == note  # verbatim
+    # The other sizes run, the one after it included.
+    assert all(cfg["status"] == bench.STATUS_RUN for cfg in by_size[1024] + by_size[2048])
+    # Nothing of the size is launched: no solve names it, none is larger than 2048 members,
+    # and neither its temperature nor its memory was read.
+    labels = _device_solves(manifest, stand_ins.solver)
+    assert any("n=2048" in label for label in labels)
+    assert not any("4096" in label for label in labels)
+    assert max(call["members"] for call in stand_ins.solver.calls) == 2048
+    readings = manifest["gpu_temperature_c"]["samples"] + manifest["device_memory"]["samples"]
+    assert not any("4096" in sample["when"] for sample in readings)
+    assert stand_ins.sleeps == [0.0] * 8  # the pause after each configuration that ran
+    assert manifest["cpu_baselines"] == {"skipped": "--skip-cpu-baselines"}
+    temperature = manifest["gpu_temperature_c"]
+    parts = temperature["waited_s_before_solves"] + temperature["waited_s_before_configurations"]
+    assert temperature["waited_s_total"] == parts == 0.0
+    assert manifest["gpu_work"]["one_user_checks"] == 2 + 8  # two at the start, one each
+    assert "other_python_processes_found" not in manifest["gpu_work"]
+
+
+@BOTH_PRECISIONS
+def test_main_writes_the_manifest_when_the_first_launch_exceeds_the_margin(
+    stand_ins: types.SimpleNamespace, tmp_path: Path, precision: str
+) -> None:
+    stand_ins.solver.slow = 0  # the first launch of the process
+    out = tmp_path / "run"
+    argv = ["--precision", precision, *COMMON, "--sizes", "1024,2048", "--out", str(out)]
+    bench.main(argv)
+    manifest = _written(out, argv)
+    # Exactly one device solve was made, of one launch.
+    assert _device_solves(manifest, stand_ins.solver) == ["first launch"]
+    work = manifest["gpu_work"]
+    assert (work["solves"], work["launches"], work["longest_launch_s"]) == (1, 1, SLOW_S)
+    assert manifest["pilot_launch"]["launch_s"] == SLOW_S
+    # The first gate and every configuration are not run, for the launch time.
+    pre_gate = manifest["pre_gate"]
+    assert (pre_gate["status"], pre_gate["reason_kind"]) == (bench.STATUS_NOT_RUN, "launch time")
+    assert "took 0.800 s, above the margin; nothing further was launched" in pre_gate["reason"]
+    by_size = _by_size(manifest)
+    assert list(by_size) == [1024, 2048]
+    for cfg in manifest["configurations"]:
+        assert cfg["status"] == bench.STATUS_NOT_RUN
+        assert (cfg["reason_kind"], cfg["reason"]) == ("launch time", pre_gate["reason"])
+    assert stand_ins.sleeps == []
+    # Nothing ran, so there is nothing for a baseline to be compared with.
+    assert manifest["cpu_baselines"] == {"skipped": "no size at or below cap_members = 1024 ran"}
+
+
+@BOTH_PRECISIONS
+def test_main_launches_nothing_after_a_calibration_launch_above_the_margin(
+    stand_ins: types.SimpleNamespace, tmp_path: Path, precision: str
+) -> None:
+    stand_ins.solver.slow = 3  # the calibration launch of the third configuration
+    out = tmp_path / "run"
+    argv = ["--precision", precision, *COMMON, "--skip-cpu-baselines", "--out", str(out)]
+    argv += ["--sizes", "1024,2048"]
+    bench.main(argv)
+    manifest = _written(out, argv)
+    _by_size(manifest)
+    earlier, third, later = (
+        manifest["configurations"][:2],
+        manifest["configurations"][2],
+        manifest["configurations"][3:],
+    )
+    assert [cfg["status"] for cfg in earlier] == [bench.STATUS_RUN] * 2
+    assert (third["status"], third["reason_kind"]) == (bench.STATUS_NOT_RUN, "launch time")
+    own = "the 1024-member launch of 16 attempts took 0.800 s, above the margin"
+    assert third["reason"] == own
+    assert third["launch_budget"]["calibration_launch_s"] == SLOW_S
+    assert third["launch_budget"]["max_launch_steps"] is None
+    assert len(later) == 5  # the last of that size and the whole next size
+    for cfg in later:
+        assert (cfg["status"], cfg["reason_kind"]) == (bench.STATUS_NOT_RUN, "launch time")
+        assert cfg["reason"] == (
+            "an earlier calibration launch exceeded the margin; nothing further was launched"
+        )
+    # Nothing is launched after it: the slow launch is the last call of the stand-in.
+    labels = _device_solves(manifest, stand_ins.solver)
+    assert labels[-1] == f"calibration, n=1024 {bench.SAVE_MODES[1]} cycled"
+    assert [call["seconds"] == SLOW_S for call in stand_ins.solver.calls[-2:]] == [False, True]
+    assert not any("n=2048" in label for label in labels)
+    assert manifest["gpu_work"]["longest_launch_s"] == SLOW_S
+
+
+@BOTH_PRECISIONS
+def test_main_does_not_launch_a_size_that_would_leave_less_than_4_gib_free(
+    stand_ins: types.SimpleNamespace, tmp_path: Path, precision: str
+) -> None:
+    # Once the driver holds its reservation, a few MiB more than 4 GiB are free (9 at FP32,
+    # 18 at FP64): the arrays of 1024 and of 2048 members fit, those of 4096 members do not.
+    mib = 2**20
+    reserved = bench.DRIVER_RESERVATION_MIB[precision]
+    arrays = {n: bench.device_bytes_needed(n, precision) - reserved * mib for n in (2048, 4096)}
+    spare = {"fp32": 9, "fp64": 18}[precision]
+    assert arrays[2048] < spare * mib < arrays[4096]
+    stand_ins.smi.free_mib = 4096 + reserved + spare
+    out = tmp_path / "run"
+    argv = ["--precision", precision, *COMMON, "--skip-cpu-baselines", "--out", str(out)]
+    argv += ["--sizes", "1024,4096,2048"]
+    bench.main(argv)
+    manifest = _written(out, argv)
+    by_size = _by_size(manifest)
+    for cfg in by_size[4096]:
+        assert cfg["status"] == bench.STATUS_NOT_RUN
+        assert cfg["reason_kind"] == "device memory"
+        assert cfg["reason"] == "less than 4 GiB of device memory would stay free"
+    for cfg in by_size[1024] + by_size[2048]:
+        assert cfg["status"] == bench.STATUS_RUN
+        assert cfg["device_memory"]["would_stay_free_bytes"] >= bench.MIN_FREE_DEVICE_BYTES
+    # Nothing of it is launched, and the size after it runs.
+    labels = _device_solves(manifest, stand_ins.solver)
+    assert any("n=2048" in label for label in labels)
+    assert not any("4096" in label for label in labels)
+    assert max(call["members"] for call in stand_ins.solver.calls) == 2048
+
+
+def test_main_records_its_command_line_as_given(
+    stand_ins: types.SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Run as a script: the arguments come from sys.argv, and the two paths are relative.
+    argv = ["--precision", "fp32", "--sizes", "1024", "--repeats", "2", "--seed", "7"]
+    argv += ["--out", "results/run", "--reference-cache", "cache/d.npz", "--skip-cpu-baselines"]
+    argv += ["--no-raw", "--solve-cool-to", "65", "--thermal-not-run", "1024"]
+    argv += ["--thermal-note", "a note"]
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["benchmarks/bench_rodas5p.py", *argv])
+    bench.main()
+    manifest = _written(tmp_path / "results" / "run", argv)
+    record = manifest["command_line"]
+    assert record["argv"] == argv  # as given
+    assert record["options"] == {  # every option after parsing, defaults included
+        "cpu_affinity": None,
+        "cpu_max_members": 1024,
+        "force": False,
+        "long_solve_cool_to": None,
+        "long_solve_s": None,
+        "no_raw": True,
+        "out": "results/run",  # as typed, not resolved
+        "pause": 1.0,
+        "precision": "fp32",
+        "reference_cache": "cache/d.npz",
+        "repeats": 2,
+        "seed": 7,
+        "sizes": [1024],
+        "skip_cpu_baselines": True,
+        "solve_cool_to": 65,
+        "thermal_not_run": [1024],
+        "thermal_note": "a note",
+    }
+    assert set(record["options"]) == set(vars(bench.parse_args(argv)))
+    # The record is required: a manifest without it, or without a part of it, is refused.
+    del manifest["command_line"]["argv"]
+    assert bench.missing_keys(manifest) == ["command_line.argv"]
+    del manifest["command_line"]
+    assert bench.missing_keys(manifest) == ["command_line"]
+    # The list passed to main is recorded the same way.
+    out = tmp_path / "second"
+    given = ["--precision", "fp64", *COMMON, "--sizes", "1024", "--out", str(out)]
+    given += ["--thermal-not-run", "1024", "--thermal-note", "x"]
+    bench.main(given)
+    assert _written(out, given)["command_line"]["options"]["out"] == str(out)
+
+
+def test_main_names_a_number_that_is_not_finite_and_writes_nothing(
+    stand_ins: types.SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def baselines(**kwargs: Any) -> dict[str, Any]:
+        runs = [
+            {"n_members": n, "save_mode": mode, "wall_s": 1.0, "gate": {"worst_units": 1.0}}
+            for n in kwargs["member_counts"]
+            for mode in bench.SAVE_MODES
+        ]
+        check = {"before_s": 0.0, "after_s": 1.0, "after_over_before": math.inf}
+        return {"cpu_backend": {"runs": runs}, "scipy_radau": None, "cpu_speed_check": check}
+
+    monkeypatch.setattr(bench, "run_cpu_baselines", baselines)
+    out = tmp_path / "run"
+    argv = ["--precision", "fp32", *COMMON, "--sizes", "1024", "--out", str(out)]
+    where = r"\['cpu_baselines\.cpu_speed_check\.after_over_before'\]"
+    with pytest.raises(SystemExit, match=f"not finite at {where}; nothing was written"):
+        bench.main(argv)
+    assert len(stand_ins.solver.calls) > 3  # the run was made; only its record is refused
+    assert not out.exists()
+    # Behind that check stands the serialiser: were the check to miss the number, json
+    # would refuse it, and there would still be no manifest.
+    monkeypatch.setattr(bench, "non_finite_keys", lambda record: [])
+    with pytest.raises(ValueError, match="not JSON compliant"):
+        bench.main(argv)
+    assert not (out / "manifest.json").exists()
