@@ -10,15 +10,9 @@ result of ``rydiqule.solve_steady_state``.
 The whole file is skipped when ``rydiqule`` is not installed
 (``omnitool[rydiqule]``).
 
-The ladder. The research script ``docs/handoff/repo-seeds/stiffness_check.py``
-takes its rates from an ``rq_setup`` module that is not in the repository,
-so the five constants marked "this test's choice" below are defined here.
-They are typical of a room-temperature Rb ladder and are not claimed to be
-the research phase's values. Everything else (four levels; probe at 780 nm
-and coupling at 480 nm counter-propagating; ``vP = 242 m/s``; an RF
-coupling of 5 Mrad/s with 30 % amplitude modulation at 0.5 MHz; decays
-1→0, 2→1, 3→2 and transit broadening) is that script's. Units are
-RydIQule's: Mrad/s, microseconds, Mrad/m.
+The ladder, its rates and its RF envelope are defined once, in
+``rydiqule_ladder.py`` beside this file, which the baseline scripts import
+too (ADR 0017). Units are RydIQule's: Mrad/s, microseconds, Mrad/m.
 """
 
 from __future__ import annotations
@@ -31,70 +25,20 @@ import pytest
 
 rq = pytest.importorskip("rydiqule", reason="needs the omnitool[rydiqule] extra")
 
-from omnitool.adapters import rydiqule as adapter  # noqa: E402
+from rydiqule_ladder import (  # noqa: E402
+    K_COUPLE,
+    K_PROBE,
+    RABI_RF,
+    TWO_PI,
+    VP,
+    ladder,
+    rf_envelope,
+)
 
-TWO_PI = 2 * np.pi
-K_PROBE = TWO_PI / 780e-9 * 1e-6  # Mrad/m, as in stiffness_check.py
-K_COUPLE = TWO_PI / 480e-9 * 1e-6  # Mrad/m, as in stiffness_check.py
-VP = 242.0  # m/s, as in stiffness_check.py
-RABI_RF = 5.0  # Mrad/s, as in stiffness_check.py
-RABI_PROBE = TWO_PI * 0.5  # this test's choice: a weak probe
-RABI_COUPLE = TWO_PI * 2.0  # this test's choice
-GAMMA_P = TWO_PI * 6.07  # this test's choice: the Rb D2 linewidth to three figures
-GAMMA_RYD = TWO_PI * 0.01  # this test's choice: 10 kHz Rydberg decay
-GAMMA_TRANSIT = TWO_PI * 0.1  # this test's choice: 100 kHz transit broadening
+from omnitool.adapters import rydiqule as adapter  # noqa: E402
 
 AD1_TOL = 1e-13  # spec §9, relative
 AD2_TOL = 1e-10  # spec §9 and ADR 0002, FP64
-
-
-def rf_envelope(t: float) -> float:
-    """The RF amplitude modulation of stiffness_check.py."""
-    return 1.0 + 0.3 * np.sin(TWO_PI * 0.5 * t)
-
-
-def ladder(
-    *,
-    probe_detuning: Any = 0.0,
-    couple_detuning: Any = 0.0,
-    rf_detuning: Any = 0.0,
-    probe_rabi: Any = RABI_PROBE,
-    couple_rabi: Any = RABI_COUPLE,
-    rf_rabi: Any = RABI_RF,
-    gamma_ryd: Any = GAMMA_RYD,
-) -> Any:
-    """The four-level ladder; any argument may be an array, which scans it.
-
-    The couplings are added upper transition first, so that insertion order
-    and RydIQule's axis order (by state pair) differ.
-    """
-    s = rq.Sensor(4, vP=VP)
-    s.add_coupling(
-        (2, 3),
-        detuning=rf_detuning,
-        rabi_frequency=rf_rabi,
-        label="rf",
-        time_dependence=rf_envelope,
-    )
-    s.add_coupling(
-        (1, 2),
-        detuning=couple_detuning,
-        rabi_frequency=couple_rabi,
-        kvec=(-K_COUPLE, 0, 0),
-        label="couple",
-    )
-    s.add_coupling(
-        (0, 1),
-        detuning=probe_detuning,
-        rabi_frequency=probe_rabi,
-        kvec=(K_PROBE, 0, 0),
-        label="probe",
-    )
-    s.add_decoherence((1, 0), GAMMA_P)
-    s.add_decoherence((2, 1), gamma_ryd)
-    s.add_decoherence((3, 2), GAMMA_RYD)
-    s.add_transit_broadening(GAMMA_TRANSIT)
-    return s
 
 
 #: RydIQule's label of the stack axis each ``ladder`` argument scans.

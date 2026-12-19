@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The cubie baseline, in progress (ADR 0011, ADR 0017, spec §10):
+  `benchmarks/baselines/cubie/` holds its own environment
+  (`cubie[cuda13]==0.19.2`), the 561-class Doppler problem built through the
+  adapter's extraction, a Radau reference with a DOP853 cross-check, and
+  `bench_cubie.py` with its host, simulator and ladder commands and their
+  manifests under `benchmarks/results/2026-12-19-cubie-*`. The ladder made
+  the first, small launches of cubie on the RTX 4090 under the workstation's
+  launch limit and temperature rule. The tolerance sweep is still to come;
+  these are development measurements. The four-level ladder is now defined
+  once, in `tests/adapters/rydiqule_ladder.py`.
 - The Phase 1 design record, with no solver code yet:
   `docs/PHASE1_SPEC.md` specifies the first cut of the linear front door
   (Rodas5P on affine-linear systems through a new `AffineProblem`, dense LU

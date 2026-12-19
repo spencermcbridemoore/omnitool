@@ -1,0 +1,6 @@
+# The baseline's own virtual environment (uv sync --locked in this folder).
+.venv/
+# cubie's on-disk caches: generated source and compiled kernels (CUBIE_CACHE_DIR).
+.cubie_cache/
+# The Radau reference and its DOP853 cross-check on the save grid, recomputed when stale.
+.reference_cache/

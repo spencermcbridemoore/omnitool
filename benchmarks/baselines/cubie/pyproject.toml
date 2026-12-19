@@ -1,0 +1,33 @@
+# The cubie baseline's own environment (ADR 0011, ADR 0017). It is not a
+# package and never an omnitool extra: nothing in src/ or tests/ imports it,
+# and the core's uv.lock never sees these pins.
+[project]
+name = "omnitool-baseline-cubie"
+version = "0"
+description = "Pinned environment of the cubie baseline of omnitool Phase 1 (benchmarks only)"
+requires-python = ">=3.11"
+dependencies = [
+  # The competitor, at the release the spec owner ruled ("Pin 0.19.2"). The
+  # cuda13 extra brings a CUDA 13 toolkit as wheels.
+  "cubie[cuda13]==0.19.2",
+  # The extraction of the blocks, from this checkout, with rydiqule==2.1.3.
+  "omnitool[rydiqule]",
+  # The reference and the CPU rows (Radau, DOP853) and the verification layer.
+  "scipy>=1.12",
+]
+
+[dependency-groups]
+# The baseline's own checks, and AD1 and AD2 of tests/adapters, run here.
+dev = ["pytest>=8.0"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+omnitool = { path = "../../..", editable = true }
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["."]
+addopts = "-ra --strict-markers"
+xfail_strict = true
