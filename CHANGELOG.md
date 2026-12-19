@@ -141,6 +141,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Phase 1 spec amended for the cubie sweep (ADR 0017, spec §10, §19): cubie
+  runs `rodas3p`, `ros34pw2` and its own `rodas5p`; the tolerance sweep is
+  `rtol` 1e-5, 1e-7, 3e-8, 1e-8 and 1e-9 for the third-order methods and
+  1e-5 and 1e-9 for `rodas5p`; the replication runs at 1e-5; a run reaches
+  its launch of the whole span by doubling the span, and each launch is
+  predicted from the slowest member's steps on cubie's CPU simulator and
+  gated on the simulator's output at the same tolerance.
 - Phase 1 spec amended before the baselines (ADR 0017, spec §10, §11, §18):
   cubie is pinned at 0.19.2; the baselines use step 1's ladder and rates,
   to be defined once in a shared module; on the workstation a baseline

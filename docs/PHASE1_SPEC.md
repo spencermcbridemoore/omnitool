@@ -6,8 +6,9 @@
   2026-12-09 for bounded launches (ADR 0016) and the other points of §14
   (ruling of 2026-12-09); amended 2026-12-10 after the driver (§15),
   2026-12-13 after the group sums (§16), 2026-12-17 after the benchmark
-  (§17; rulings of 2026-12-14 and 2026-12-17) and 2026-12-18 for the
-  baselines (§18, ADR 0017)
+  (§17; rulings of 2026-12-14 and 2026-12-17), 2026-12-18 for the
+  baselines (§18, ADR 0017) and 2026-12-19 for the cubie sweep (§19,
+  ADR 0017)
 - Governing ADRs: 0001–0003 (scope, precision, verification), 0004–0005
   (backend), 0006 (Phase 1 scope), 0007 (Rodas5P), 0008 (LU), 0009
   (`AffineProblem`), 0010 (scheduling), 0011 (baselines), 0012 (outputs),
@@ -897,8 +898,13 @@ that runs the 561-class problem through the adapter's extraction, and a
 manifest that records the pin. The problem is step 1's four-level ladder
 with its rates, defined once in a module that the adapter tests and the
 baseline scripts import. cubie is pinned at 0.19.2
-(`cubie[cuda13]==0.19.2`). On the workstation a baseline follows the launch
-limit and the temperature rule below, like `bench_rodas5p.py`: its batches
+(`cubie[cuda13]==0.19.2`) and runs three algorithms at float64 with its
+fast-math flags off: `rodas3p`, `ros34pw2` and its own `rodas5p`. Its
+tolerance sweep is `rtol` = 1e-5, 1e-7, 3e-8, 1e-8 and 1e-9 for the two
+third-order methods and 1e-5 and 1e-9 for `rodas5p`, with
+`atol = rtol / 100`; its replication runs at `rtol = 1e-5`. On the
+workstation a baseline follows the launch limit and the temperature rule
+below, like `bench_rodas5p.py`: its batches
 are sized up by doubling, each launch is predicted from the last, nothing
 is launched when the prediction exceeds 0.75 s, and what cannot be run is
 recorded as not run with its kind. The replication to at least 262144
@@ -908,6 +914,58 @@ competitor's repository at a pinned tag (the name `modax` on PyPI is
 another project), time-boxed to half a day; under WSL2 it is the same GPU
 and the same rules. If it does not run there in that time, the attempt and
 the reason are recorded and it is tried on Newton.
+
+*The length of a cubie launch.* `max_launch_steps` does not reach a
+competitor and cubie has no step cap, so a launch lasts as long as its
+slowest member, and its length is settled before it is made. cubie lands a
+step on every save time, so a member takes at least 401 steps. The steps of
+the slowest member are known from cubie's CPU simulator, which ran all 561
+classes at every tolerance of the sweep: 401 at 1e-5 for each algorithm;
+801, 1137, 1549 and 3163 for `rodas3p` and 816, 1152, 1589 and 3233 for
+`ros34pw2` at 1e-7, 3e-8, 1e-8 and 1e-9; 595 for `rodas5p` at 1e-9. In the
+sweep the batch is fixed and the steps grow, so the span takes the place of
+the batch in the doubling rule. An algorithm's tolerances are run from
+loose to tight. Within a run the 561 classes are launched over 0.5, 1 and
+2 µs and then over the whole 4 µs; the span is an argument of the kernel,
+so this needs no further compile. The launch over the whole span is
+predicted twice and is made only when both predictions are under 0.75 s: as
+the simulator's steps times the time per step of the whole-span launch
+before it (for an algorithm's first run, the one in its ladder manifest),
+and as twice the launch over 2 µs made directly before it. Each shorter
+launch is predicted as its share of the simulator's steps, in proportion to
+its span, times that time per step, and from the second on also as twice
+the one before. The time of a cubie launch is cubie's own CUDA event of the
+kernel, read after cubie has synchronised its stream; the wall time of the
+call, which also holds host work and the transfers, is recorded beside it
+and is not limited.
+
+Measured on the workstation's RTX 4090 on 2026-12-18 at `rtol = 1e-5`, in
+cubie's first 60 launches of this project: a launch over the whole 4 µs
+takes 34 to 64 ms at every batch size from 1 to 561 members, which at 561
+members is 0.10 ms per step for the third-order methods and 0.12 ms for
+`rodas5p`; the 1e-5 runs took the simulator's steps in every member; a cold
+compile takes 3.4 to 4.1 s, once for each algorithm and tolerance, because
+cubie compiles the tolerances in. With the simulator's steps the longest
+launch of the sweep is predicted at 0.33 s (`rodas3p` at 1e-9). The GPU
+idles through a compile, and a first launch after an idle wait has measured
+0.15 to 0.32 s longer on omnitool's own launches (below); the launches over
+the shorter spans are there so that the long one is predicted from a launch
+just made.
+
+*The gate on a cubie launch.* Every launch of the sweep and of the
+replication must end with every member successful and with every class
+within one unit of `rtol * max|y_ref| + atol`, at the run's tolerance and
+over the launch's span, of the output of cubie's CPU simulator for the same
+algorithm and tolerance. A launch that misses ends the run, and no manifest
+is written. The error against the reference, for every class and for the
+Doppler-summed signal, is the run's result and is recorded for every
+launch. It is not the gate, because on this problem the save grid, not the
+tolerance, sets cubie's error: on the simulator the worst class misses the
+reference by 104 units of the run's own tolerance for `ros34pw2` at 1e-8,
+and by 165 and 212 for `rodas3p` and `ros34pw2` at 1e-9, in runs in which
+nothing is wrong. Measured: simulator runs that differ by a few steps
+differ by at most 0.06 units, and at 1e-5 the device differed from the
+simulator by 3.3e-16.
 
 **`benchmarks/bench_rodas5p.py`** solves problem D with the five shifts
 cycled over the members for `n_members in {1024, 16384, 262144}`, at both
@@ -1233,3 +1291,32 @@ inside `tests/adapters/test_rydiqule_extraction.py`.
 `cubie-numba-cuda-mlir==0.6.0.1`; cubie has not yet run on a GPU in this
 project; the research script's `rq_setup` module was not found, so the
 rates the research phase used are not known.
+
+## 19. Amendment of 2026-12-19 for the cubie sweep
+
+After the cubie baseline's first GPU contact (commit `08c4b21`; the ladder
+manifests under `benchmarks/results/2026-12-19-cubie-ladder-*`). No
+threshold changed. Proposed by the main session on 2026-12-19; the spec
+owner accepted its four points the same day. All of it is in §10 and in
+ADR 0017.
+
+**Ruled by the spec owner on 2026-12-18:** cubie's own `rodas5p` is run as
+a third algorithm ("Go ahead", to the recommendations of the cubie
+session's first report, of which this was one).
+
+**Ruled on 2026-12-19** ("Accept all four", to the four points the main
+session put to him with this amendment): the tolerances of the sweep; that
+a run reaches its launch of the whole span by doubling the span, predicted
+twice; that the replication runs at `rtol = 1e-5`; that the time of a cubie
+launch, which the launch limit is applied to, is cubie's own event of the
+kernel. And, to the main session's report that the gate of the first
+launches (100 units against the reference at the launch's own tolerance)
+would stop three of the twelve runs: a launch is gated on cubie's CPU
+simulator ("Gate on the simulator").
+
+**Measured, and put in §10:** the steps of the slowest member at every
+tolerance of the sweep (cubie's CPU simulator, all 561 classes); the time
+of a launch and of a step, and the cold compile time (the RTX 4090,
+2026-12-18). The main session recomputed the step counts, and the device's
+agreement with the simulator, from the raw outputs; the times are those of
+the manifests.
