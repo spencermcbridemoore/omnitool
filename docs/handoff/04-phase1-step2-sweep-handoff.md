@@ -5,7 +5,8 @@
 of the account's weekly Fable allowance, which stood at 97 % and resets on
 2026-12-24 04:00 UTC. Read this after `AGENTS.md`, `01`, `02` and `03`;
 where they differ, this one is newer. Everything here was true at commit
-`4aa1608`; check `git log` before relying on it.*
+`4aa1608`; check `git log` before relying on it. Amended once after
+`18f6809`, when the spec owner accepted the brief (sections 1 to 3).*
 
 ## 1. Status in one paragraph
 
@@ -15,8 +16,8 @@ already on `origin/main` when this session began, and their CI run is green.
 The amendment for the sweep is `4aa1608`, pushed, CI green (run
 50469671323): ADR 0017 decisions 5 to 9, two new paragraphs in spec section
 10, and section 19. Item 4 is half done: the brief for the cubie baseline's
-last stage is drafted and waits for the spec owner's reading; **no session
-has been started**. modax has not been started. Nothing is tagged since
+last stage is written and accepted by the spec owner; **no session has been
+started**. modax has not been started. Nothing is tagged since
 `v0.2.0`.
 
 ## 2. The spec owner's rulings of 2026-12-19, in his words
@@ -31,21 +32,23 @@ has been started**. modax has not been started. Nothing is tagged since
   the twelve runs: 104, 165 and 212 units on the simulator.
 - "Commit the working tree changes with a sensible message." and "Push it",
   for `4aa1608`.
+- "Accept all seven", to the seven points at the end of the brief for the
+  last cubie stage (section 3, item 1).
 - Told and not ruled: the accepted 1e-11 us bound on saved times stays (the
   main session recommended leaving it: it allows 1.3e-12 in a state, 0.3 %
   of the smallest error in the sweep).
 
 ## 3. Owed, in this order
 
-1. **His reading of the brief, then his word to start the session.** The
-   draft is `cubie-last-stage-brief-draft.md` in the folder of section 6.
-   The text between its two rules is what is sent. Seven points at its end
-   are the main session's readings and are not accepted yet: one session
-   with four stops; one process and one manifest per run; at most nine
-   launches per sweep run; the replication saves the full state; waits of
-   65 C before every launch and 55 C before one predicted above 0.25 s; in
-   this checkout with no installs; on Opus. Start it yourself: a child
-   reports to the main session that started it.
+1. **His word to start the session.** The brief is
+   `cubie-last-stage-brief-draft.md` in the folder of section 6. The text
+   between its two rules is what is sent. Seven points at its end were the
+   main session's readings, and he accepted them: one session with four
+   stops; one process and one manifest per run; at most nine launches per
+   sweep run; the replication saves the full state; waits of 65 C before
+   every launch and 55 C before one predicted above 0.25 s; in this
+   checkout with no installs; on Opus. Start it yourself: a child reports
+   to the main session that started it.
 2. **At its first stop (host only)**: read the new launch logic guard by
    guard and remove each guard on a copy, as `03` section 6 describes,
    before relaying any go-ahead for a launch. That stop also has to show
